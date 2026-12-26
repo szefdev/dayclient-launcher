@@ -155,7 +155,7 @@ async function installJava(dirs, component, { onProgress, deep }) {
 
 async function installGame(root, { onProgress = () => {}, deep = false } = {}) {
   const dirs = layout(root);
-  await Promise.all([dirs.mods, dirs.natives, dirs.logs].map((d) => fsp.mkdir(d, { recursive: true })));
+  await Promise.all([dirs.mods, dirs.natives].map((d) => fsp.mkdir(d, { recursive: true })));
 
   onProgress({ label: 'Sprawdzam wersję gry', percent: null });
   const [vanilla, fabric] = await Promise.all([loadVanilla(dirs), loadFabric(dirs)]);
