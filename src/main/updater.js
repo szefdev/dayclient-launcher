@@ -3,10 +3,25 @@
  * Aktualizacja launchera z najnowszego wydania na GitHubie. Nowa wersja pobiera się w tle
  * i instaluje sama, gdy launcher nic nie robi, a gra jest zamknięta.
  */
+const fs = require('node:fs');
 const fsp = require('node:fs/promises');
+const path = require('node:path');
+const { format } = require('node:util');
 
 const CHECK_EVERY_MS = 4 * 3600_000;
 const NOTICE_MS = 4000;
+
+/** Dziennik aktualizacji, żeby dało się sprawdzić, co poszło nie tak u gracza. */
+function fileLogger(file) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  try {
+    if (fs.statSync(file).size > 1024 * 1024) fs.rmSync(file);
+  } catch { /* nie ma jeszcze pliku */ }
+  const write = (level) => (...args) => {
+    fs.appendFile(file, `${new Date().toISOString()} ${level} ${format(...args)}\n`, () => {});
+  };
+  return { info: write('info'), warn: write('warn'), error: write('error') };
+}
 
 /**
  * isIdle(): czy można teraz zrestartować launcher.
@@ -39,7 +54,8 @@ function createUpdater({ autoUpdater, attemptFile, isIdle, onStatus, noticeMs = 
       onStatus({ phase: 'ready', version: ready });
       return;
     }
-    await fsp.writeFile(attemptFile, ready).catch(() => {});
+    await fsp.mkdir(path.dirname(attemptFile), { recursive: true });
+    await fsp.writeFile(attemptFile, ready);
     autoUpdater.quitAndInstall(true, true);
   }
 
@@ -78,4 +94,4 @@ function createUpdater({ autoUpdater, attemptFile, isIdle, onStatus, noticeMs = 
   };
 }
 
-module.exports = { createUpdater };
+module.exports = { createUpdater, fileLogger };
