@@ -39,6 +39,8 @@ Baner to lekko rozmazany obraz za serwerem o podanym IP na liście serwerów w g
 z folderu `banners-mod/`, który launcher sam dołącza do gry. Po zmianie moda uruchom w tym folderze `gradle dist`
 (Gradle 9.5 lub nowszy, Java 21) i zapisz w repozytorium nowy `resources/banners/dayclient-banners.jar`.
 
+Wydanie zawiera też plik moda DayClient z wbudowanymi banerami, dla graczy bez launchera.
+
 Banery są w `banners/`. Wpisy są w `news/news.json` na gałęzi `main`, a zdjęcia obok. Gracze widzą zmiany po kilku minutach, bez nowej wersji launchera.
 
 ## Praca nad kodem

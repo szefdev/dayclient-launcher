@@ -52,6 +52,7 @@ test('wersja z tagu', () => {
   assert.equal(versionFromTag('1.4'), '1.4.0');
   assert.equal(versionFromTag('v2'), '2.0.0');
   assert.equal(versionFromTag('v2.0.0-beta.1'), '2.0.0-beta.1');
+  assert.equal(versionFromTag('v1.4-2'), '1.4.2');
   assert.throws(() => versionFromTag('pierwsza'));
 });
 

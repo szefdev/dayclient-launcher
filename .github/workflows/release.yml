@@ -38,18 +38,20 @@ jobs:
           if ($p.ExitCode -ne 0) { throw "Instalator zwrócił kod $($p.ExitCode)" }
           $app = Get-ChildItem "$env:LOCALAPPDATA/Programs" -Recurse -Filter 'DayClient Launcher.exe'
           if (-not $app) { throw 'Brak zainstalowanego launchera' }
+      - name: Dodaj banery do pliku moda
+        run: python scripts/add-banners.py dist/mod
       - uses: actions/upload-artifact@v4
         with:
           name: DayClient-Launcher
           path: dist/*.exe
           if-no-files-found: error
-      - name: Dodaj exe do wydania
+      - name: Dodaj exe i mod do wydania
         if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --verify-tag --generate-notes || gh release view "$TAG" >/dev/null
-          gh release upload "$TAG" dist/*.exe --clobber
+          gh release upload "$TAG" dist/*.exe dist/mod/*.jar --clobber
           # latest.yml na końcu: dopiero z nim launchery graczy widzą nową wersję.
           gh release upload "$TAG" dist/latest.yml --clobber
