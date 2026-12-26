@@ -14,6 +14,8 @@ const relocate = require('./relocate');
 const { GitHub, checkPassword, TOKEN_PAGE } = require('./github');
 const { News } = require('./news');
 const { findInstances, modsFolder } = require('./launchers');
+const { createPlaceTracker } = require('./place');
+const discord = require('./discord');
 
 const ICON = path.join(__dirname, '../renderer/icon.png');
 const ROOT = process.env.DAYCLIENT_ROOT || path.join(app.getPath('appData'), '.dayclient');
@@ -37,10 +39,14 @@ const maxMemory = Math.max(2048, Math.floor(os.totalmem() / 1024 / 1024 / 512) *
 let window = null;
 let accounts = new Accounts();
 const THEMES = ['auto', 'dawn', 'day', 'dusk', 'night'];
-let settings = { memoryMb: game.defaultMemoryMb(), hideOnLaunch: true, theme: 'auto', gameDir: ROOT };
+let settings = { memoryMb: game.defaultMemoryMb(), hideOnLaunch: true, discord: true, theme: 'auto', gameDir: ROOT };
 let state = { phase: 'idle' }; // idle | preparing | starting | running
 let working = 0; // trwające polecenia z okna, np. logowanie albo instalacja moda
 let updater = null;
+const discordStatus = discord.createDiscord();
+let place = { kind: 'menu' }; // gdzie jest gracz, gdy gra działa
+let placeSince = Date.now();
+let placeKey = '';
 const github = new GitHub();
 const news = new News(github);
 let admin = false; // czy podano hasło do panelu admina
@@ -54,8 +60,19 @@ const send = (channel, data) => {
 const setState = (next) => {
   state = next;
   send('state', state);
+  showOnDiscord();
   updater?.installWhenIdle();
 };
+/** Czas na Discordzie liczy się od wejścia do launchera, gry, świata albo na serwer. */
+function showOnDiscord() {
+  const key = state.phase === 'running' ? JSON.stringify(place) : 'launcher';
+  if (key !== placeKey) {
+    placeKey = key;
+    placeSince = Date.now();
+  }
+  if (settings.discord) discordStatus.show(discord.activity({ phase: state.phase, place, since: placeSince, mcVersion: game.MC_VERSION }));
+  else discordStatus.hide();
+}
 const onProgress = (progress) => setState({ phase: 'preparing', ...progress });
 
 async function writeAtomic(file, data) {
@@ -84,6 +101,7 @@ function applySettings(input) {
   const memory = Math.round(Number(input.memoryMb) / 512) * 512;
   if (Number.isFinite(memory)) settings.memoryMb = Math.max(2048, Math.min(maxMemory, memory));
   if (typeof input.hideOnLaunch === 'boolean') settings.hideOnLaunch = input.hideOnLaunch;
+  if (typeof input.discord === 'boolean') settings.discord = input.discord;
   if (THEMES.includes(input.theme)) settings.theme = input.theme;
 }
 
@@ -256,18 +274,23 @@ async function play() {
       account, memoryMb: settings.memoryMb, launcherVersion: app.getVersion(),
     });
     setState({ phase: 'starting' });
-    startGame(command, logPath(dirs), {
+    place = { kind: 'menu' };
+    const tracker = createPlaceTracker({ onPlace: (next) => { place = next; showOnDiscord(); } });
+    const child = startGame(command, logPath(dirs), {
       onReady: () => {
         setState({ phase: 'running' });
         if (settings.hideOnLaunch) window?.hide();
       },
+      onLine: tracker.line,
       onExit: ({ code, error, ready, log }) => {
+        tracker.stop();
         setState({ phase: 'idle' });
         const failed = error || code !== 0 || !ready;
         if (failed) send('crash', { message: error ? error.message : code === null ? 'Gra została przerwana.' : `Kod wyjścia: ${code}`, log });
         window?.show();
       },
     });
+    tracker.start(child.pid);
   } catch (e) {
     setState({ phase: 'idle' });
     throw e;
@@ -328,7 +351,7 @@ const FOLDERS = { game: () => dirs.instance, mods: () => dirs.mods, logs: () => 
 
 const handlers = {
   init: async () => ({
-    version: app.getVersion(), mcVersion: game.MC_VERSION, accounts: accounts.toPublic(), settings, state, update, maxMemory, pageSize: PAGE_SIZE, defaultGameDir: ROOT, platform: process.platform,
+    version: app.getVersion(), mcVersion: game.MC_VERSION, accounts: accounts.toPublic(), settings, state, update, maxMemory, pageSize: PAGE_SIZE, defaultGameDir: ROOT, discord: discord.enabled, platform: process.platform,
   }),
   login,
   logout: async (id) => {
@@ -340,6 +363,7 @@ const handlers = {
   repair,
   saveSettings: async (input) => {
     applySettings(input || {});
+    showOnDiscord();
     await writeAtomic(files.settings, JSON.stringify(settings, null, 2));
     return settings;
   },
@@ -488,6 +512,7 @@ if (!app.requestSingleInstanceLock()) {
     session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
     await loadState();
     createWindow();
+    showOnDiscord();
     queueProfileRefresh();
     startUpdater();
   });

@@ -21,7 +21,33 @@ async function tail(file, bytes = 12_000) {
   }
 }
 
-function startGame({ command, args, cwd }, logFile, { onReady = () => {}, onExit = () => {} } = {}) {
+/** Czyta plik na bieżąco. Zwraca funkcję, która podaje nowe, pełne linie. */
+function lineReader(file) {
+  let position = 0;
+  let rest = Buffer.alloc(0);
+  return async () => {
+    const handle = await fsp.open(file).catch(() => null);
+    if (!handle) return [];
+    try {
+      const chunk = Buffer.alloc(64 * 1024);
+      const parts = [rest];
+      for (;;) {
+        const { bytesRead } = await handle.read(chunk, 0, chunk.length, position);
+        if (!bytesRead) break;
+        position += bytesRead;
+        parts.push(Buffer.from(chunk.subarray(0, bytesRead)));
+      }
+      const data = Buffer.concat(parts);
+      const end = data.lastIndexOf(10) + 1;
+      rest = data.subarray(end);
+      return end ? data.toString('utf8', 0, end - 1).split('\n') : [];
+    } finally {
+      await handle.close();
+    }
+  };
+}
+
+function startGame({ command, args, cwd }, logFile, { onReady = () => {}, onLine = () => {}, onExit = () => {} } = {}) {
   fs.mkdirSync(path.dirname(logFile), { recursive: true });
   const fd = fs.openSync(logFile, 'w');
   const env = { ...process.env };
@@ -31,16 +57,24 @@ function startGame({ command, args, cwd }, logFile, { onReady = () => {}, onExit
   child.unref();
 
   let ready = false;
+  let finished = false;
+  let reading = false;
+  const readLines = lineReader(logFile);
   const poll = setInterval(async () => {
-    const text = await fsp.readFile(logFile, 'utf8').catch(() => '');
-    if (!ready && WINDOW_READY.test(text)) {
-      ready = true;
-      clearInterval(poll);
-      onReady();
+    if (reading) return;
+    reading = true;
+    const lines = await readLines().catch(() => []);
+    reading = false;
+    for (const line of lines) {
+      if (finished) return;
+      if (!ready && WINDOW_READY.test(line)) {
+        ready = true;
+        onReady();
+      }
+      onLine(line);
     }
   }, 500);
 
-  let finished = false;
   const finish = async (result) => {
     if (finished) return;
     finished = true;
@@ -54,4 +88,4 @@ function startGame({ command, args, cwd }, logFile, { onReady = () => {}, onExit
 
 const logPath = (dirs) => path.join(dirs.logs, 'latest.log');
 
-module.exports = { startGame, logPath };
+module.exports = { startGame, logPath, lineReader };

@@ -40,6 +40,12 @@ Kod launchera jest publiczny, więc samo hasło nie daje prawa do publikowania. 
 
 Wpisy są w `news/news.json` na gałęzi `main`, a zdjęcia obok. Gracze widzą zmiany po kilku minutach, bez nowej wersji launchera.
 
+## Status na Discordzie
+
+Launcher pokazuje na profilu gracza, czy jest w launcherze, w menu gry, we własnym świecie czy na serwerze. Widać tylko domeny,
+adresy IP są ukryte. Gracz może to wyłączyć w Ustawieniach. Nazwa i numer aplikacji (`CLIENT_ID` w `src/main/discord.js`)
+pochodzą z https://discord.com/developers/applications. Bez numeru status jest wyłączony.
+
 ## Praca nad kodem
 
 ```
@@ -55,6 +61,8 @@ node scripts/smoke.js /tmp/test   # prawdziwy start gry w trybie demo
 - `src/main/jar.js` czyta wymagania zapisane w pliku moda
 - `src/main/github.js` zapisuje w repozytorium treści z panelu admina
 - `src/main/news.js` obsługuje aktualności
+- `src/main/discord.js` wysyła status do Discorda
+- `src/main/place.js` rozpoznaje, gdzie jest gracz
 - `src/main/launchers.js` znajduje instancje innych launcherów
 - `src/main/relocate.js` przenosi pliki gry do innego folderu
 - `src/renderer/scene.js` rysuje tło z porą dnia
