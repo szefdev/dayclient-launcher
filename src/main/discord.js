@@ -5,7 +5,7 @@ const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 
 // Publiczny numer aplikacji z https://discord.com/developers/applications. Jej nazwę widać na profilu gracza.
-const CLIENT_ID = '';
+const CLIENT_ID = '1586315539477831799';
 const LOGO = 'https://raw.githubusercontent.com/szefdev/dayclient-launcher/main/src/renderer/icon.png';
 
 const HANDSHAKE = 0;
