@@ -25,6 +25,14 @@ Launcher przyjmuje mody z Modrinth i z plików `.jar`. Brakujące zależności d
 Plików, które nie są modami na Fabric 1.21.11, nie dodaje. Aktualizacja pomija mody, których nowa wersja
 kłóci się z innymi zainstalowanymi.
 
+## Aktualności i panel admina
+
+Panel otwiera się skrótem **F2 + W** i hasłem. Za pierwszym razem prosi o token GitHuba z dostępem tylko do tego
+repozytorium i uprawnieniem **Contents: Read and write**. Token zostaje zaszyfrowany na komputerze admina.
+Kod launchera jest publiczny, więc samo hasło nie daje prawa do publikowania. Decyduje o nim token.
+
+Wpisy są w `news/news.json` na gałęzi `main`, a zdjęcia obok. Gracze widzą zmiany po kilku minutach, bez nowej wersji launchera.
+
 ## Praca nad kodem
 
 ```
@@ -38,6 +46,7 @@ node scripts/smoke.js /tmp/test   # prawdziwy start gry w trybie demo
 - `src/main/game.js` pobiera grę i buduje komendę startową
 - `src/main/mods.js` obsługuje mody i Modrinth
 - `src/main/jar.js` czyta wymagania zapisane w pliku moda
+- `src/main/news.js` czyta i publikuje aktualności
 - `src/main/relocate.js` przenosi pliki gry do innego folderu
 - `src/renderer/scene.js` rysuje tło z porą dnia
 - `src/main/auth.js` obsługuje logowanie Microsoft
