@@ -51,3 +51,5 @@ jobs:
         run: |
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --verify-tag --generate-notes || gh release view "$TAG" >/dev/null
           gh release upload "$TAG" dist/*.exe --clobber
+          # latest.yml na końcu: dopiero z nim launchery graczy widzą nową wersję.
+          gh release upload "$TAG" dist/latest.yml --clobber

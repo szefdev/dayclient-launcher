@@ -3,9 +3,9 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 const METHODS = [
   'init', 'login', 'logout', 'play', 'repair', 'saveSettings', 'openFolder',
-  'modsList', 'modsSearch', 'modsInstall', 'modsUpdate', 'modsToggle', 'modsRemove', 'modsAddFile', 'openModPage',
+  'modsList', 'modsSearch', 'modsInstall', 'modsUpdate', 'modsToggle', 'modsRemove', 'modsAddFile', 'openModPage', 'installUpdate',
 ];
-const EVENTS = ['state', 'account', 'crash'];
+const EVENTS = ['state', 'account', 'crash', 'update'];
 
 const api = Object.fromEntries(METHODS.map((name) => [name, async (...args) => {
   const { data, error } = await ipcRenderer.invoke(name, ...args);

@@ -29,7 +29,10 @@ nav { display: grid; gap: 4px; }
 nav button { text-align: left; background: none; border-color: transparent; color: var(--muted); }
 nav button:hover { color: var(--text); }
 nav button[aria-current] { background: var(--panel); color: var(--text); }
-#account { margin-top: auto; display: grid; gap: 8px; }
+#update { display: grid; gap: 8px; margin-top: auto; padding: 0 8px; font-size: 14px; color: var(--accent); }
+#update + #account { margin-top: 16px; }
+#update[hidden] + #account { margin-top: auto; }
+#account { display: grid; gap: 8px; }
 #account strong { overflow: hidden; text-overflow: ellipsis; padding: 0 8px; }
 
 main { min-width: 0; overflow-y: auto; }
