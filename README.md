@@ -1,0 +1,39 @@
+# DayClient Launcher
+
+Launcher Minecrafta 1.21.11 (Fabric) z modem DayClient. Sam pobiera Javę, grę, Fabric i Fabric API.
+Do gry potrzebne jest konto Microsoft z kupionym Minecraftem Java.
+
+## Nowa wersja z plikiem exe
+
+1. Na GitHubie wejdź w **Releases → Draft a new release**.
+2. W **Choose a tag** wpisz nowy numer, np. `v1.0.1`, i wybierz **Create new tag**.
+3. Kliknij **Publish release**. Po kilku minutach w wydaniu pojawi się `DayClient-Launcher-Setup-1.0.1.exe`.
+
+Exe na próbę, bez wydania: **Actions → Zbuduj exe → Run workflow**.
+
+## Nowa wersja moda
+
+Podmień plik w `resources/mods/` (musi tam być dokładnie jeden `.jar`) i zrób nową wersję.
+
+## Praca nad kodem
+
+```
+npm install
+npm start        # uruchamia launcher
+npm test         # testy
+npm run dist     # buduje exe (na Windows)
+node scripts/smoke.js /tmp/test   # prawdziwy start gry w trybie demo
+```
+
+- `src/main/game.js` pobiera grę i buduje komendę startową
+- `src/main/mods.js` obsługuje mody i Modrinth
+- `src/main/auth.js` obsługuje logowanie Microsoft
+- `build/logo.svg` to logo; po zmianie uruchom `python3 scripts/make-logo.py`
+
+Pliki gry są w `%APPDATA%\.dayclient`.
+
+## Logowanie
+
+Launcher używa identyfikatora oficjalnego launchera Minecrafta (`CLIENT_ID` w `src/main/auth.js`), tak jak
+biblioteka MSMC. Microsoft może to kiedyś zablokować. Własny identyfikator wymaga rejestracji aplikacji
+w Azure i zgody Mojang: https://aka.ms/mce-reviewappid

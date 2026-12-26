@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' https://cdn.modrinth.com">
+  <title>DayClient Launcher</title>
+  <link rel="icon" href="icon.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <aside>
+    <div class="brand"><img src="logo.png" alt=""><span>DayClient</span></div>
+    <nav>
+      <button data-page="play" aria-current="page">Graj</button>
+      <button data-page="mods">Mody</button>
+      <button data-page="settings">Ustawienia</button>
+    </nav>
+    <div id="account"></div>
+  </aside>
+
+  <main>
+    <section id="page-play">
+      <div class="hero">
+        <img src="logo.png" alt="Logo DayClient">
+        <h1>DayClient</h1>
+        <p id="versions"></p>
+        <button id="play" class="primary">Graj</button>
+        <div id="progress" hidden>
+          <div class="bar"><div id="bar-fill"></div></div>
+          <p id="progress-label" role="status"></p>
+        </div>
+      </div>
+    </section>
+
+    <section id="page-mods" hidden>
+      <header>
+        <h2>Mody</h2>
+        <div class="tabs">
+          <button data-tab="installed" aria-pressed="true">Zainstalowane</button>
+          <button data-tab="browse" aria-pressed="false">Modrinth</button>
+        </div>
+      </header>
+      <div id="tab-installed">
+        <div class="tools">
+          <button id="mods-update">Aktualizuj mody</button>
+          <button id="mods-add">Dodaj plik .jar</button>
+          <button id="mods-folder">Otwórz folder</button>
+        </div>
+        <ul id="installed" class="list"></ul>
+      </div>
+      <div id="tab-browse" hidden>
+        <form id="search" class="tools">
+          <input id="query" type="search" placeholder="Szukaj na Modrinth" aria-label="Szukaj na Modrinth">
+          <select id="sort" aria-label="Sortowanie">
+            <option value="relevance">Trafność</option>
+            <option value="downloads">Pobrania</option>
+            <option value="updated">Ostatnio aktualizowane</option>
+            <option value="newest">Najnowsze</option>
+          </select>
+          <button>Szukaj</button>
+        </form>
+        <ul id="results" class="list"></ul>
+        <button id="more" hidden>Pokaż więcej</button>
+      </div>
+    </section>
+
+    <section id="page-settings" hidden>
+      <header><h2>Ustawienia</h2></header>
+      <label class="field">
+        <span>Pamięć RAM dla gry: <output id="memory-value"></output></span>
+        <input id="memory" type="range" min="2048" step="512">
+      </label>
+      <label class="check"><input id="hide" type="checkbox"> Ukryj launcher, gdy gra działa</label>
+      <div class="tools">
+        <button id="repair">Napraw pliki gry</button>
+        <button id="open-game">Folder gry</button>
+        <button id="open-logs">Folder logów</button>
+      </div>
+      <p class="muted" id="about"></p>
+    </section>
+  </main>
+
+  <dialog id="crash">
+    <h2>Gra się zamknęła z błędem</h2>
+    <p id="crash-message"></p>
+    <pre id="crash-log"></pre>
+    <form method="dialog" class="tools">
+      <button id="crash-folder" type="button">Folder logów</button>
+      <button class="primary">Zamknij</button>
+    </form>
+  </dialog>
+  <div id="toast" role="alert" hidden></div>
+  <script src="app.js"></script>
+</body>
+</html>

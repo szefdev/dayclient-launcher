@@ -1,0 +1,55 @@
+{
+  "name": "dayclient-launcher",
+  "productName": "DayClient Launcher",
+  "version": "1.0.0",
+  "description": "Launcher Minecrafta 1.21.11 z modem DayClient",
+  "author": "DayClient",
+  "license": "MIT",
+  "private": true,
+  "main": "src/main/main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.js",
+    "dist": "electron-builder --win nsis --x64 --publish never"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "eu.dayclient.launcher",
+    "productName": "DayClient Launcher",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "src/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "resources/mods",
+        "to": "mods"
+      }
+    ],
+    "win": {
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "installerHeaderIcon": "build/icon.ico",
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "DayClient",
+      "language": "1045",
+      "installerLanguages": [
+        "pl_PL"
+      ],
+      "artifactName": "DayClient-Launcher-Setup-${version}.${ext}"
+    }
+  }
+}

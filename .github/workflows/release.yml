@@ -1,0 +1,53 @@
+name: Zbuduj exe
+
+# Każda nowa wersja (Releases -> Draft a new release -> nowy tag) buduje instalator
+# i dokłada go do tej wersji. "Run workflow" buduje exe na próbę, bez wydania.
+on:
+  push:
+    tags: ['*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - name: Ustaw wersję z tagu
+        if: github.ref_type == 'tag'
+        env:
+          TAG: ${{ github.ref_name }}
+        run: npm version "$(node scripts/release-version.js "$TAG")" --no-git-tag-version --allow-same-version
+      - run: npm run dist
+      - name: Sprawdź, czy instalator działa
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem dist/*.exe | Select-Object -First 1
+          $p = Start-Process $setup.FullName -ArgumentList '/S' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Instalator zwrócił kod $($p.ExitCode)" }
+          $app = Get-ChildItem "$env:LOCALAPPDATA/Programs" -Recurse -Filter 'DayClient Launcher.exe'
+          if (-not $app) { throw 'Brak zainstalowanego launchera' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DayClient-Launcher
+          path: dist/*.exe
+          if-no-files-found: error
+      - name: Dodaj exe do wydania
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --verify-tag --generate-notes || gh release view "$TAG" >/dev/null
+          gh release upload "$TAG" dist/*.exe --clobber
