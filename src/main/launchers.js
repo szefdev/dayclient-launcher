@@ -3,6 +3,7 @@
 const fsp = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
+const { t } = require('../renderer/i18n');
 
 const text = (file) => fsp.readFile(file, 'utf8').catch(() => '');
 const jsonFile = async (file) => { try { return JSON.parse(await text(file)); } catch { return null; } };
@@ -73,9 +74,9 @@ async function modsFolder(picked) {
   for (const sub of ['.', 'mods', '.minecraft/mods', 'minecraft/mods', 'instance/mods']) {
     const dir = path.join(picked, sub);
     const count = (await jars(dir)).length;
-    if (count) return { launcher: 'Wybrany folder', name: path.basename(picked), dir, count };
+    if (count) return { launcher: t('Wybrany folder'), name: path.basename(picked), dir, count };
   }
-  throw new Error('W tym folderze nie ma modów.');
+  throw new Error(t('W tym folderze nie ma modów.'));
 }
 
 module.exports = { findInstances, modsFolder, jars };

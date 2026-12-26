@@ -7,6 +7,7 @@
  * Własny identyfikator z Azure wymaga zgody Mojang: https://aka.ms/mce-reviewappid
  */
 const { request } = require('./download');
+const { t } = require('../renderer/i18n');
 
 const CLIENT_ID = '00000000402b5328';
 const REDIRECT = 'https://login.live.com/oauth20_desktop.srf';
@@ -60,8 +61,8 @@ async function call(url, { body, form, token } = {}) {
 async function microsoftToken(grant) {
   const r = await call('https://login.live.com/oauth20_token.srf', { form: { client_id: CLIENT_ID, ...grant } });
   if (r.ok) return r.data;
-  if (r.data.error === 'invalid_grant') throw new AuthError('Sesja wygasła. Zaloguj się ponownie.', { relogin: true });
-  throw new AuthError(`Microsoft odrzucił logowanie (${r.data.error || r.status}).`);
+  if (r.data.error === 'invalid_grant') throw new AuthError(t('Sesja wygasła. Zaloguj się ponownie.'), { relogin: true });
+  throw new AuthError(t('Microsoft odrzucił logowanie ({code}).', { code: r.data.error || r.status }));
 }
 
 async function minecraftAccount(ms) {
@@ -72,7 +73,7 @@ async function minecraftAccount(ms) {
       TokenType: 'JWT',
     },
   });
-  if (!xbl.ok) throw new AuthError(`Logowanie do Xbox Live nie powiodło się (${xbl.status}).`);
+  if (!xbl.ok) throw new AuthError(t('Logowanie do Xbox Live nie powiodło się ({code}).', { code: xbl.status }));
 
   const xsts = await call('https://xsts.auth.xboxlive.com/xsts/authorize', {
     body: {
@@ -82,20 +83,20 @@ async function minecraftAccount(ms) {
     },
   });
   if (!xsts.ok) {
-    throw new AuthError(XSTS_ERRORS[xsts.data.XErr] || `Xbox Live odrzucił konto (${xsts.data.XErr || xsts.status}).`);
+    throw new AuthError(t(XSTS_ERRORS[xsts.data.XErr]) || t('Xbox Live odrzucił konto ({code}).', { code: xsts.data.XErr || xsts.status }));
   }
 
   const uhs = xsts.data.DisplayClaims.xui[0].uhs;
   const mc = await call('https://api.minecraftservices.com/authentication/login_with_xbox', {
     body: { identityToken: `XBL3.0 x=${uhs};${xsts.data.Token}` },
   });
-  if (!mc.ok) throw new AuthError(`Logowanie do Minecrafta nie powiodło się (${mc.status}). Spróbuj za chwilę.`);
+  if (!mc.ok) throw new AuthError(t('Logowanie do Minecrafta nie powiodło się ({code}). Spróbuj za chwilę.', { code: mc.status }));
 
   const profile = await call('https://api.minecraftservices.com/minecraft/profile', { token: mc.data.access_token });
   if (profile.status === 404) {
-    throw new AuthError('To konto nie ma kupionego Minecrafta Java albo nie ma jeszcze ustawionego nicku na minecraft.net.');
+    throw new AuthError(t('To konto nie ma kupionego Minecrafta Java albo nie ma jeszcze ustawionego nicku na minecraft.net.'));
   }
-  if (!profile.ok) throw new AuthError(`Nie udało się pobrać profilu gracza (${profile.status}).`);
+  if (!profile.ok) throw new AuthError(t('Nie udało się pobrać profilu gracza ({code}).', { code: profile.status }));
 
   return {
     id: profile.data.id,

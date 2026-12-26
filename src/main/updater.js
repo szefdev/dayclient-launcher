@@ -7,6 +7,7 @@ const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
 const { format } = require('node:util');
+const { t } = require('../renderer/i18n');
 
 const CHECK_EVERY_MS = 4 * 3600_000;
 const RETRY_MS = 60_000;
@@ -96,7 +97,7 @@ function createUpdater({ autoUpdater, attemptFile, isIdle, onStatus, noticeMs = 
       setInterval(() => check(), CHECK_EVERY_MS).unref();
     },
     install: () => {
-      if (!isIdle()) throw new Error('Poczekaj, aż gra się zakończy albo skończy się pobieranie.');
+      if (!isIdle()) throw new Error(t('Poczekaj, aż gra się zakończy albo skończy się pobieranie.'));
       return install();
     },
     installWhenIdle,

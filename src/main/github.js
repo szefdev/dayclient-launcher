@@ -7,6 +7,7 @@
  */
 const crypto = require('node:crypto');
 const { request, json } = require('./download');
+const { t } = require('../renderer/i18n');
 
 const REPO = 'szefdev/dayclient-launcher';
 const BRANCH = 'main';
@@ -28,13 +29,13 @@ class GitHub {
 
   async connect(token) {
     const clean = String(token).trim();
-    if (!/^[\w-]{20,255}$/.test(clean)) throw new Error('To nie wygląda na token GitHuba.');
+    if (!/^[\w-]{20,255}$/.test(clean)) throw new Error(t('To nie wygląda na token GitHuba.'));
     await this.api('', { token: clean });
     this.token = clean;
   }
 
   async api(route, { method = 'GET', body, missing, token = this.token } = {}) {
-    if (!token) throw new Error('Najpierw połącz panel z GitHubem.');
+    if (!token) throw new Error(t('Najpierw połącz panel z GitHubem.'));
     const res = await request(`${API}${route}`, {
       method, cache: 'no-store',
       headers: {
@@ -46,10 +47,10 @@ class GitHub {
     if (res.status === 404 && missing !== undefined) return missing;
     if (!res.ok) {
       const message = {
-        401: 'GitHub nie przyjął tokenu. Mógł wygasnąć, więc wklej nowy.',
-        403: 'Ten token nie może publikować. Wybierz w nim repozytorium dayclient-launcher i uprawnienie Contents: Read and write.',
-        404: 'Ten token nie widzi repozytorium dayclient-launcher.',
-      }[res.status] ?? `GitHub odpowiedział błędem ${res.status}. Spróbuj ponownie za chwilę.`;
+        401: t('GitHub nie przyjął tokenu. Mógł wygasnąć, więc wklej nowy.'),
+        403: t('Ten token nie może publikować. Wybierz w nim repozytorium dayclient-launcher i uprawnienie Contents: Read and write.'),
+        404: t('Ten token nie widzi repozytorium dayclient-launcher.'),
+      }[res.status] ?? t('GitHub odpowiedział błędem {status}. Spróbuj ponownie za chwilę.', { status: res.status });
       throw Object.assign(new Error(message), { status: res.status });
     }
     return res.json();

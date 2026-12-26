@@ -4,6 +4,7 @@ const fsp = require('node:fs/promises');
 const path = require('node:path');
 const os = require('node:os');
 const { json, downloadAll } = require('./download');
+const { t } = require('../renderer/i18n');
 
 const MC_VERSION = '1.21.11';
 const VERSION_MANIFEST = 'https://piston-meta.mojang.com/mc/game/version_manifest_v2.json';
@@ -102,7 +103,7 @@ function loadVanilla(dirs) {
   return cachedJson(path.join(dirs.versions, `${MC_VERSION}.json`), async () => {
     const manifest = await json(VERSION_MANIFEST);
     const entry = manifest.versions.find((v) => v.id === MC_VERSION);
-    if (!entry) throw new Error(`Mojang nie udostępnia wersji ${MC_VERSION}`);
+    if (!entry) throw new Error(t('Mojang nie udostępnia wersji {version}', { version: MC_VERSION }));
     return json(entry.url);
   });
 }
@@ -133,7 +134,7 @@ async function installJava(dirs, component, { onProgress, deep }) {
   const manifest = await cachedJson(path.join(dirs.java, `${component}.json`), async () => {
     const all = await json(JAVA_RUNTIMES);
     const runtime = all[javaPlatform()]?.[component]?.[0];
-    if (!runtime) throw new Error('Brak Javy dla tego systemu');
+    if (!runtime) throw new Error(t('Brak Javy dla tego systemu'));
     return json(runtime.manifest.url);
   });
   const files = [];
@@ -157,7 +158,7 @@ async function installGame(root, { onProgress = () => {}, deep = false } = {}) {
   const dirs = layout(root);
   await Promise.all([dirs.mods, dirs.natives].map((d) => fsp.mkdir(d, { recursive: true })));
 
-  onProgress({ label: 'Sprawdzam wersję gry', percent: null });
+  onProgress({ label: t('Sprawdzam wersję gry'), percent: null });
   const [vanilla, fabric] = await Promise.all([loadVanilla(dirs), loadFabric(dirs)]);
 
   const java = await installJava(dirs, vanilla.javaVersion.component, { onProgress, deep });
@@ -166,17 +167,17 @@ async function installGame(root, { onProgress = () => {}, deep = false } = {}) {
   const libraries = resolveLibraries(fabric.libraries, vanilla.libraries)
     .map((l) => ({ ...l, path: path.join(dirs.libraries, l.path) }));
   await downloadAll([{ ...vanilla.downloads.client, path: clientJar }, ...libraries], {
-    label: 'Minecraft i Fabric', onProgress, deep,
+    label: t('Minecraft i Fabric'), onProgress, deep,
   });
 
   const indexFile = path.join(dirs.assets, 'indexes', `${vanilla.assetIndex.id}.json`);
-  await downloadAll([{ ...vanilla.assetIndex, path: indexFile }], { label: 'lista zasobów', deep: true });
+  await downloadAll([{ ...vanilla.assetIndex, path: indexFile }], { label: t('lista zasobów'), deep: true });
   const index = JSON.parse(await fsp.readFile(indexFile, 'utf8'));
   const assets = Object.values(index.objects).map(({ hash, size }) => {
     const rel = `${hash.slice(0, 2)}/${hash}`;
     return { url: `${ASSET_HOST}/${rel}`, path: path.join(dirs.assets, 'objects', rel), sha1: hash, size };
   });
-  await downloadAll(assets, { label: 'dźwięki i tekstury', onProgress, deep, concurrency: 32 });
+  await downloadAll(assets, { label: t('dźwięki i tekstury'), onProgress, deep, concurrency: 32 });
 
   return { dirs, vanilla, fabric, java, classpath: [...libraries.map((l) => l.path), clientJar] };
 }

@@ -5,6 +5,7 @@
  */
 const fsp = require('node:fs/promises');
 const path = require('node:path');
+const { t } = require('../renderer/i18n');
 
 const ITEMS = ['instance', 'mods.json', 'versions', 'libraries', 'assets', 'java', 'natives'];
 const FOLDER_NAME = 'DayClient';
@@ -25,11 +26,11 @@ async function resolveTarget(chosen) {
 
 /** Sprawdza folder i mówi, czy są w nim już pliki gry. */
 async function inspect(target, { current, forbidden = [] }) {
-  if (path.relative(current, target) === '') throw new Error('Gra już jest w tym folderze.');
-  if (/[!;]/.test(target)) throw new Error('Ścieżka nie może zawierać znaków ! ani ;, bo Minecraft się z niej nie uruchomi.');
-  if (forbidden.some((f) => inside(target, f))) throw new Error('Nie wybieraj folderu launchera, bo aktualizacja usunęłaby z niego grę.');
-  if (ITEMS.some((i) => inside(target, path.join(current, i)))) throw new Error('Wybierz folder poza obecnymi plikami gry.');
-  if (ITEMS.some((i) => inside(current, path.join(target, i)))) throw new Error('Wybierz inny folder, bo ten zawiera obecne pliki gry.');
+  if (path.relative(current, target) === '') throw new Error(t('Gra już jest w tym folderze.'));
+  if (/[!;]/.test(target)) throw new Error(t('Ścieżka nie może zawierać znaków ! ani ;, bo Minecraft się z niej nie uruchomi.'));
+  if (forbidden.some((f) => inside(target, f))) throw new Error(t('Nie wybieraj folderu launchera, bo aktualizacja usunęłaby z niego grę.'));
+  if (ITEMS.some((i) => inside(target, path.join(current, i)))) throw new Error(t('Wybierz folder poza obecnymi plikami gry.'));
+  if (ITEMS.some((i) => inside(current, path.join(target, i)))) throw new Error(t('Wybierz inny folder, bo ten zawiera obecne pliki gry.'));
   return { hasGame: (await Promise.all(ITEMS.map((i) => exists(path.join(target, i))))).some(Boolean) };
 }
 
@@ -40,7 +41,7 @@ async function assertWritable(dir) {
     await fsp.writeFile(probe, '');
     await fsp.rm(probe);
   } catch {
-    throw new Error('Launcher nie może zapisywać w tym folderze. Wybierz inny.');
+    throw new Error(t('Launcher nie może zapisywać w tym folderze. Wybierz inny.'));
   }
 }
 
@@ -88,7 +89,7 @@ async function copyItems(from, to, items, onProgress) {
     for (let f = queue.shift(); f; f = queue.shift()) {
       const dest = path.join(to, f.rel);
       await fsp.copyFile(path.join(from, f.rel), dest);
-      if ((await fsp.stat(dest)).size !== f.size) throw new Error(`Nie udało się skopiować pliku ${f.rel}`);
+      if ((await fsp.stat(dest)).size !== f.size) throw new Error(t('Nie udało się skopiować pliku {file}', { file: f.rel }));
       done += f.size;
       onProgress(total ? (done / total) * 100 : 100);
     }

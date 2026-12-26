@@ -1,4 +1,5 @@
 'use strict';
+const { t } = require('../renderer/i18n');
 /** Zapamiętane konta. Gra uruchamia się na aktywnym. */
 class Accounts {
   constructor(saved) {
@@ -25,7 +26,7 @@ class Accounts {
   }
 
   select(id) {
-    if (!this.list.some((a) => a.id === id)) throw new Error('Tego konta już nie ma w launcherze.');
+    if (!this.list.some((a) => a.id === id)) throw new Error(t('Tego konta już nie ma w launcherze.'));
     this.activeId = id;
   }
 

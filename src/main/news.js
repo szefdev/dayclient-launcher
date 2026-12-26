@@ -1,6 +1,7 @@
 'use strict';
 const crypto = require('node:crypto');
 const { Collection } = require('./github');
+const { t } = require('../renderer/i18n');
 
 const MAX_TITLE = 100;
 const MAX_TEXT = 5000;
@@ -25,14 +26,14 @@ class News {
   /** image: Buffer z nowym zdjęciem JPG, null usuwa zdjęcie, undefined zostawia obecne. */
   async save({ id, title, text, image }) {
     const clean = { title: String(title ?? '').trim(), text: String(text ?? '').trim() };
-    if (!clean.title || !clean.text) throw new Error('Wpisz tytuł i treść.');
-    if (clean.title.length > MAX_TITLE || clean.text.length > MAX_TEXT) throw new Error('Tytuł lub treść są za długie.');
+    if (!clean.title || !clean.text) throw new Error(t('Wpisz tytuł i treść.'));
+    if (clean.title.length > MAX_TITLE || clean.text.length > MAX_TEXT) throw new Error(t('Tytuł lub treść są za długie.'));
     let file = image;
     if (image) file = await this.posts.addImage(image, 'jpg', `Zdjęcie: ${clean.title}`);
     let old;
     const items = await this.posts.change(`Aktualność: ${clean.title}`, (list) => {
       const previous = id && list.find((n) => n.id === id);
-      if (id && !previous) throw new Error('Tej aktualności już nie ma.');
+      if (id && !previous) throw new Error(t('Tej aktualności już nie ma.'));
       old = previous?.image;
       const next = {
         id: previous?.id ?? crypto.randomUUID(), ...clean,
