@@ -24,10 +24,13 @@ async function setup(t, projects) {
   await fsp.mkdir(bundledDir);
   await fsp.writeFile(path.join(bundledDir, 'dayclient-2.jar'), JAR);
   download.configure({
-    fetch: async (raw) => {
+    fetch: async (raw, options) => {
       const url = new URL(raw);
       if (url.host === 'cdn') return new Response(JAR);
       if (url.pathname === '/v2/projects') return Response.json(JSON.parse(url.searchParams.get('ids')).map((id) => ({ id, title: id.toUpperCase() })));
+      if (url.pathname === '/v2/version_files') {
+        return Response.json(JSON.parse(options.body).hashes.includes(sha512) ? { [sha512]: { project_id: 'znany' } } : {});
+      }
       const id = /project\/([^/]+)/.exec(url.pathname)?.[1];
       return Response.json(projects[id] ? [projects[id]] : []);
     },
@@ -78,4 +81,19 @@ test('nowy DayClient zastępuje stary i nie da się go usunąć', async (t) => {
   await mods.ensureRequired();
   assert.deepEqual((await fsp.readdir(modsDir)).sort(), [`${FABRIC_API_ID}.jar`, 'dayclient-3.jar']);
   await assert.rejects(mods.remove('dayclient-3.jar'), /wymagany/);
+});
+
+test('przenoszenie z innego launchera pomija niepasujące mody i nie rusza oryginałów', async (t) => {
+  const { mods, modsDir, bundledDir } = await setup(t, { znany: version('znany') });
+  const other = path.join(path.dirname(bundledDir), 'inny');
+  await fsp.mkdir(other);
+  await fsp.writeFile(path.join(other, 'stara-wersja.jar'), JAR);
+  await fsp.writeFile(path.join(other, 'obcy.jar'), 'cos innego');
+  await fsp.writeFile(path.join(other, 'odznaczony.jar'), 'jeszcze cos');
+  const { added, failed } = await mods.importFrom(other, ['stara-wersja.jar', 'obcy.jar']);
+  assert.deepEqual(added, ['stara-wersja.jar']);
+  assert.deepEqual(failed.map((f) => f.title), ['obcy.jar']);
+  assert.deepEqual(await fsp.readdir(modsDir), ['znany.jar']);
+  assert.equal((await fsp.readdir(other)).length, 3);
+  assert.equal((await mods.readFolder(other)).find((m) => m.name === 'stara-wersja.jar').present, true);
 });

@@ -31,10 +31,6 @@
       {
         "from": "resources/mods",
         "to": "mods"
-      },
-      {
-        "from": "resources/banners",
-        "to": "banners"
       }
     ],
     "win": {

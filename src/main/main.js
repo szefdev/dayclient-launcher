@@ -11,16 +11,15 @@ const { ModManager, search, PAGE_SIZE } = require('./mods');
 const { startGame, logPath } = require('./runner');
 const { createUpdater, fileLogger } = require('./updater');
 const relocate = require('./relocate');
-const { GitHub, checkPassword, rawFolder, TOKEN_PAGE } = require('./github');
+const { GitHub, checkPassword, TOKEN_PAGE } = require('./github');
 const { News } = require('./news');
-const { Banners } = require('./banners');
+const { findInstances, modsFolder } = require('./launchers');
 
 const ICON = path.join(__dirname, '../renderer/icon.png');
 const ROOT = process.env.DAYCLIENT_ROOT || path.join(app.getPath('appData'), '.dayclient');
-const RESOURCES = app.isPackaged ? process.resourcesPath : path.join(__dirname, '../../resources');
-const BUNDLED_MODS = path.join(RESOURCES, 'mods');
-// Mod z banerami serwerów. Gra wczytuje go prosto z launchera, więc nie ma go na liście modów.
-const BANNERS_MOD = path.join(RESOURCES, 'banners', 'dayclient-banners.jar');
+const BUNDLED_MODS = app.isPackaged
+  ? path.join(process.resourcesPath, 'mods')
+  : path.join(__dirname, '../../resources/mods');
 // Ustawienia, konto i logi są zawsze w ROOT. Pliki gry gracz może trzymać gdzie indziej.
 const files = {
   settings: path.join(ROOT, 'settings.json'), account: path.join(ROOT, 'account.bin'), admin: path.join(ROOT, 'admin.bin'),
@@ -44,8 +43,8 @@ let working = 0; // trwające polecenia z okna, np. logowanie albo instalacja mo
 let updater = null;
 const github = new GitHub();
 const news = new News(github);
-const banners = new Banners(github);
 let admin = false; // czy podano hasło do panelu admina
+let instances = []; // instancje innych launcherów, pokazane w oknie
 let newsImage = null; // zdjęcie wybrane w panelu, jeszcze nieopublikowane
 let update = { phase: 'none' }; // none | downloading | ready | installing
 
@@ -255,7 +254,6 @@ async function play() {
     const install = await prepare(false);
     const command = game.buildCommand(install, {
       account, memoryMb: settings.memoryMb, launcherVersion: app.getVersion(),
-      jvm: [`-Dfabric.addMods=${BANNERS_MOD}`, `-Ddayclient.banners=${rawFolder('banners')}`],
     });
     setState({ phase: 'starting' });
     startGame(command, logPath(dirs), {
@@ -307,11 +305,23 @@ async function pickImage() {
 
 const jpegUrl = (data) => `data:image/jpeg;base64,${data.toString('base64')}`;
 
-/** Baner przychodzi z okna już przycięty i rozmazany. */
-function bannerPng(dataUrl) {
-  const image = nativeImage.createFromDataURL(String(dataUrl));
-  if (image.isEmpty()) throw new Error('Najpierw wybierz obraz banera.');
-  return image.toPNG();
+async function importInstances() {
+  instances = await findInstances({ appData: app.getPath('appData'), home: app.getPath('home'), exclude: dirs.mods });
+  return instances;
+}
+
+async function importPickFolder() {
+  const picked = await dialog.showOpenDialog(window, { title: 'Wybierz folder z modami lub instancję', properties: ['openDirectory'] });
+  if (picked.canceled || !picked.filePaths.length) return null;
+  const instance = await modsFolder(picked.filePaths[0]);
+  instances.push(instance);
+  return instance;
+}
+
+/** Okno podaje tylko foldery, które wcześniej dostało z listy. */
+function knownInstance(dir) {
+  if (!instances.some((i) => i.dir === dir)) throw new Error('Nieznany folder modów.');
+  return dir;
 }
 
 const FOLDERS = { game: () => dirs.instance, mods: () => dirs.mods, logs: () => dirs.logs };
@@ -389,13 +399,16 @@ const handlers = {
     return items;
   }),
   newsRemove: asAdmin((id) => news.remove(id)),
-  bannersList: asAdmin(() => banners.list()),
-  bannersPickImage: asAdmin(async () => {
-    const picked = await pickImage();
-    return picked && jpegUrl(picked);
+  importInstances,
+  importPickFolder,
+  importList: whenIdle(async (dir) => {
+    knownInstance(dir);
+    await assertGameDir();
+    // DayClient i Fabric API muszą już być, żeby nie przeniosły się drugi raz.
+    await mods.ensureRequired();
+    return mods.readFolder(dir);
   }),
-  bannersSave: asAdmin((ip, dataUrl) => banners.save(ip, bannerPng(dataUrl))),
-  bannersRemove: asAdmin((ip) => banners.remove(ip)),
+  importMods: whenIdle((dir, names) => mods.importFrom(knownInstance(dir), names, (progress) => send('import', progress))),
   installUpdate: async () => updater?.install(),
   openModPage: async (slug) => {
     if (!/^[\w!@$()`.+,"\-']{1,64}$/.test(String(slug))) throw new Error('Nieprawidłowy mod');
