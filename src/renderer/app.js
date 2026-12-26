@@ -26,6 +26,12 @@ function toast(text, error = false) {
   toastTimer = setTimeout(() => { $('toast').hidden = true; }, error ? 9000 : 4000);
 }
 
+/** Pierwsza nazwa to wybrany mod, reszta to jego zależności. */
+function toastAdded({ added: [mod, ...deps], warnings }) {
+  const text = `Dodano: ${mod}${deps.length ? ` (razem z: ${deps.join(', ')})` : ''}`;
+  toast([text, ...warnings].join('. '), warnings.length > 0);
+}
+
 /** Podpina akcję: blokuje przycisk na czas pracy i pokazuje błąd. */
 async function act(button, fn) {
   if (button) button.disabled = true;
@@ -133,8 +139,7 @@ function renderResults(message) {
       installing.add(hit.id);
       renderResults();
       try {
-        const added = await api.modsInstall(hit.id);
-        toast(`Dodano: ${added.join(', ')}`);
+        toastAdded(await api.modsInstall(hit.id));
       } finally {
         installing.delete(hit.id);
         await refreshMods();
@@ -181,13 +186,17 @@ $('sort').onchange = () => runSearch();
 $('more').onclick = () => runSearch(true);
 $('mods-folder').onclick = () => act(null, () => api.openFolder('mods'));
 $('mods-add').onclick = () => act($('mods-add'), async () => {
-  const added = await api.modsAddFile();
-  if (added.length) toast(`Dodano: ${added.join(', ')}`);
-  await refreshMods();
+  try {
+    const result = await api.modsAddFile();
+    if (result.added.length) toastAdded(result);
+  } finally {
+    await refreshMods();
+  }
 });
 $('mods-update').onclick = () => act($('mods-update'), async () => {
-  const updated = await api.modsUpdate();
-  toast(updated.length ? `Zaktualizowano: ${updated.join(', ')}` : 'Wszystkie mody są aktualne');
+  const { updated, held } = await api.modsUpdate();
+  const text = updated.length ? `Zaktualizowano: ${updated.join(', ')}` : 'Wszystkie mody są aktualne';
+  toast(held.length ? `${text}. Bez zmian, bo nowa wersja nie pasuje do innych modów: ${held.join(', ')}` : text);
   await refreshMods();
 });
 

@@ -197,9 +197,13 @@ const handlers = {
     const picked = await dialog.showOpenDialog(window, {
       title: 'Wybierz pliki modów', properties: ['openFile', 'multiSelections'], filters: [{ name: 'Mody', extensions: ['jar'] }],
     });
-    const added = [];
-    for (const file of picked.filePaths) added.push(await mods.addLocal(file));
-    return added;
+    const result = { added: [], warnings: [] };
+    for (const file of picked.filePaths) {
+      const { added, warnings } = await mods.addLocal(file);
+      result.added.push(...added);
+      result.warnings.push(...warnings);
+    }
+    return result;
   }),
   openModPage: async (slug) => {
     if (!/^[\w!@$()`.+,"\-']{1,64}$/.test(String(slug))) throw new Error('Nieprawidłowy mod');
