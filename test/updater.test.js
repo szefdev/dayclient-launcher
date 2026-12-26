@@ -18,7 +18,8 @@ async function setup(t) {
     const updater = createUpdater({
       autoUpdater, attemptFile: path.join(dir, 'attempt'), isIdle: () => env.idle, onStatus: (s) => env.statuses.push(s), noticeMs: 0,
     });
-    const downloaded = async () => { autoUpdater.emit('update-downloaded', { version: '2.0.0' }); await new Promise((r) => setTimeout(r, 40)); };
+    // Czeka na całą obsługę zdarzenia zamiast na zegar, bo dysk w CI bywa wolny.
+    const downloaded = () => Promise.all(autoUpdater.listeners('update-downloaded').map((l) => l({ version: '2.0.0' })));
     return { updater, downloaded };
   };
   return { env, make };
@@ -60,6 +61,6 @@ test('ponawia sprawdzanie, gdy internet jeszcze nie działa', async () => {
     checkForUpdates: async () => { if (++calls < 3) throw new Error('net::ERR_CONNECTION_REFUSED'); },
   });
   createUpdater({ autoUpdater, attemptFile: '', isIdle: () => true, onStatus: () => {}, retryMs: 5 }).start();
-  await new Promise((r) => setTimeout(r, 80));
+  for (let i = 0; calls < 3 && i < 500; i++) await new Promise((r) => setTimeout(r, 10));
   assert.equal(calls, 3);
 });
