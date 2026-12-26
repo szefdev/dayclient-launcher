@@ -94,6 +94,17 @@ function renderAccount() {
   renderPlay();
 }
 
+function renderUpdate({ phase, version, percent }) {
+  $('update').hidden = phase === 'none';
+  $('update-install').hidden = phase !== 'ready';
+  $('update-text').textContent = {
+    downloading: `Pobieram wersję ${version} (${Math.floor(percent || 0)}%)`,
+    ready: `Wersja ${version} jest gotowa. Zainstaluje się po zamknięciu gry lub launchera.`,
+    installing: `Aktualizuję do wersji ${version}. Launcher zaraz uruchomi się ponownie.`,
+  }[phase] || '';
+}
+$('update-install').onclick = () => act($('update-install'), () => api.installUpdate());
+
 $('play').onclick = () => act(null, async () => {
   if (!account) await login();
   if (account) await api.play();
@@ -238,6 +249,7 @@ for (const button of document.querySelectorAll('[data-page]')) button.onclick = 
 
 api.on('state', (next) => { state = next; renderPlay(); });
 api.on('account', (next) => { account = next; renderAccount(); });
+api.on('update', renderUpdate);
 api.on('crash', ({ message, log }) => {
   $('crash-message').textContent = message;
   $('crash-log').textContent = log || 'Brak logu.';
@@ -255,4 +267,5 @@ api.on('crash', ({ message, log }) => {
   $('hide').checked = info.settings.hideOnLaunch;
   showMemory();
   renderAccount();
+  renderUpdate(info.update);
 })();

@@ -8,6 +8,7 @@ const game = require('./game');
 const auth = require('./auth');
 const { ModManager, search, PAGE_SIZE } = require('./mods');
 const { startGame, logPath } = require('./runner');
+const { createUpdater } = require('./updater');
 
 const ICON = path.join(__dirname, '../renderer/icon.png');
 const ROOT = process.env.DAYCLIENT_ROOT || path.join(app.getPath('appData'), '.dayclient');
@@ -23,11 +24,18 @@ let window = null;
 let account = null;
 let settings = { memoryMb: game.defaultMemoryMb(), hideOnLaunch: true };
 let state = { phase: 'idle' }; // idle | preparing | starting | running
+let working = 0; // trwające polecenia z okna, np. logowanie albo instalacja moda
+let updater = null;
+let update = { phase: 'none' }; // none | downloading | ready | installing
 
 const send = (channel, data) => {
   if (window && !window.isDestroyed()) window.webContents.send(channel, data);
 };
-const setState = (next) => { state = next; send('state', state); };
+const setState = (next) => {
+  state = next;
+  send('state', state);
+  updater?.installWhenIdle();
+};
 const onProgress = (progress) => setState({ phase: 'preparing', ...progress });
 
 async function writeAtomic(file, data) {
@@ -117,6 +125,7 @@ async function refreshAccount() {
 }
 
 function busyGuard() {
+  if (update.phase === 'installing') throw new Error('Launcher właśnie się aktualizuje.');
   if (state.phase !== 'idle') throw new Error('Poczekaj, aż gra się zakończy albo skończy się pobieranie.');
 }
 
@@ -170,7 +179,7 @@ const FOLDERS = { game: dirs.instance, mods: dirs.mods, logs: dirs.logs };
 
 const handlers = {
   init: async () => ({
-    version: app.getVersion(), mcVersion: game.MC_VERSION, account: publicAccount(), settings, state, maxMemory, pageSize: PAGE_SIZE,
+    version: app.getVersion(), mcVersion: game.MC_VERSION, account: publicAccount(), settings, state, update, maxMemory, pageSize: PAGE_SIZE,
   }),
   login,
   logout: () => setAccount(null),
@@ -205,6 +214,7 @@ const handlers = {
     }
     return result;
   }),
+  installUpdate: async () => updater?.install(),
   openModPage: async (slug) => {
     if (!/^[\w!@$()`.+,"\-']{1,64}$/.test(String(slug))) throw new Error('Nieprawidłowy mod');
     await shell.openExternal(`https://modrinth.com/mod/${encodeURIComponent(slug)}`);
@@ -214,11 +224,16 @@ const handlers = {
 for (const [name, handler] of Object.entries(handlers)) {
   ipcMain.handle(name, async (event, ...args) => {
     if (event.sender !== window?.webContents) return { error: 'Niedozwolone' };
+    const counts = name !== 'installUpdate';
+    if (counts) working++;
     try {
       return { data: await handler(...args) };
     } catch (e) {
       console.error(`[${name}]`, e);
       return { error: e instanceof TypeError && /fetch/.test(e.message) ? 'Brak połączenia z internetem.' : friendly(e) };
+    } finally {
+      if (counts) working--;
+      updater?.installWhenIdle();
     }
   });
 }
@@ -229,6 +244,21 @@ function friendly(e) {
   if (e.code === 'ENOSPC') return 'Brakuje miejsca na dysku.';
   if (e.code === 'EBUSY' || e.code === 'EPERM') return 'Plik jest używany przez inny program. Zamknij Minecrafta i spróbuj ponownie.';
   return e.message;
+}
+
+function startUpdater() {
+  if (!app.isPackaged || process.platform !== 'win32') return;
+  const { autoUpdater } = require('electron-updater');
+  updater = createUpdater({
+    autoUpdater,
+    attemptFile: path.join(ROOT, 'update-attempt'),
+    isIdle: () => state.phase === 'idle' && working === 0,
+    onStatus: (next) => {
+      update = { ...(next.phase === 'none' ? {} : update), ...next };
+      send('update', update);
+    },
+  });
+  updater.start();
 }
 
 function createWindow() {
@@ -261,6 +291,7 @@ if (!app.requestSingleInstanceLock()) {
     session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
     await loadState();
     createWindow();
+    startUpdater();
   });
   app.on('window-all-closed', () => app.quit());
 }

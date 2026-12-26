@@ -9,6 +9,10 @@ Do gry potrzebne jest konto Microsoft z kupionym Minecraftem Java.
 2. W **Choose a tag** wpisz nowy numer, np. `v1.0.1`, i wybierz **Create new tag**.
 3. Kliknij **Publish release**. Po kilku minutach w wydaniu pojawi się `DayClient-Launcher-Setup-1.0.1.exe`.
 
+Launchery graczy (od wersji 1.2.0) same wykryją nowe wydanie, pobiorą je i uruchomią się ponownie. Warunki:
+repozytorium jest publiczne, numer jest wyższy od poprzedniego, a wydanie nie jest oznaczone jako „pre-release”.
+Nie usuwaj z wydania pliku `latest.yml`, bo z niego launcher odczytuje numer wersji.
+
 Exe na próbę, bez wydania: **Actions → Zbuduj exe → Run workflow**.
 
 ## Nowa wersja moda
