@@ -75,10 +75,16 @@
     </section>
 
     <section id="page-admin" hidden>
-      <header><h2>Panel admina</h2></header>
+      <header>
+        <h2>Panel admina</h2>
+        <div id="admin-tabs" class="tabs">
+          <button data-tab="news-editor" aria-pressed="true">Aktualności</button>
+          <button data-tab="banners-editor" aria-pressed="false">Banery serwerów</button>
+        </div>
+      </header>
       <form id="connect">
         <h3>Połącz z GitHubem</h3>
-        <p>Aktualności zapisują się w repozytorium launchera, więc panel potrzebuje tokenu. Robisz to raz na tym komputerze.</p>
+        <p>Aktualności i banery zapisują się w repozytorium launchera, więc panel potrzebuje tokenu. Robisz to raz na tym komputerze.</p>
         <ol>
           <li>Otwórz stronę tokenu i w Repository access wybierz tylko <b>dayclient-launcher</b>.</li>
           <li>W Permissions ustaw <b>Contents: Read and write</b>.</li>
@@ -91,19 +97,36 @@
         </div>
       </form>
       <div id="editor" hidden>
-        <form id="news-form">
-          <h3 id="news-form-title"></h3>
-          <label>Tytuł<input id="news-title" class="field" maxlength="100" required></label>
-          <label>Treść<textarea id="news-text" class="field" rows="6" maxlength="5000" required></textarea></label>
-          <img id="news-preview" alt="Podgląd zdjęcia" hidden>
-          <div class="row">
-            <button id="news-publish" class="primary"></button>
-            <button id="news-image" type="button"><svg><use href="#i-image"/></svg>Dodaj zdjęcie</button>
-            <button id="news-image-remove" type="button" hidden>Usuń zdjęcie</button>
-            <button id="news-cancel" type="button" hidden>Anuluj</button>
-          </div>
-        </form>
-        <ul id="news-admin"></ul>
+        <div id="tab-news-editor">
+          <form id="news-form">
+            <h3 id="news-form-title"></h3>
+            <label>Tytuł<input id="news-title" class="field" maxlength="100" required></label>
+            <label>Treść<textarea id="news-text" class="field" rows="6" maxlength="5000" required></textarea></label>
+            <img id="news-preview" alt="Podgląd zdjęcia" hidden>
+            <div class="row">
+              <button id="news-publish" class="primary"></button>
+              <button id="news-image" type="button"><svg><use href="#i-image"/></svg>Dodaj zdjęcie</button>
+              <button id="news-image-remove" type="button" hidden>Usuń zdjęcie</button>
+              <button id="news-cancel" type="button" hidden>Anuluj</button>
+            </div>
+          </form>
+          <ul id="news-admin" class="admin-list"></ul>
+        </div>
+        <div id="tab-banners-editor" hidden>
+          <form id="banner-form">
+            <p>Baner widać za serwerem na liście serwerów w grze, u każdego, kto uruchamia ją z tego launchera.</p>
+            <label>IP serwera<input id="banner-ip" class="field" placeholder="play.serwer.pl" maxlength="260" spellcheck="false" required></label>
+            <div id="banner-preview" hidden>
+              <canvas id="banner-canvas" width="909" height="102"></canvas>
+              <span id="banner-name"></span>
+            </div>
+            <div class="row">
+              <button id="banner-publish" class="primary" disabled>Opublikuj</button>
+              <button id="banner-image" type="button"><svg><use href="#i-image"/></svg>Wybierz obraz</button>
+            </div>
+          </form>
+          <ul id="banners-admin" class="admin-list"></ul>
+        </div>
         <button id="disconnect"><svg><use href="#i-log-out"/></svg>Odłącz GitHuba</button>
       </div>
     </section>
@@ -221,9 +244,9 @@
     </form>
   </dialog>
 
-  <dialog id="news-remove">
-    <h2>Usunąć tę aktualność?</h2>
-    <p id="news-remove-title"></p>
+  <dialog id="remove">
+    <h2 id="remove-title"></h2>
+    <p id="remove-name"></p>
     <form method="dialog" class="row">
       <button value="">Anuluj</button>
       <button class="primary" value="remove">Usuń</button>

@@ -5,6 +5,7 @@ const METHODS = [
   'init', 'login', 'logout', 'selectAccount', 'play', 'repair', 'saveSettings', 'openFolder', 'chooseGameDir', 'checkDefaultGameDir', 'changeGameDir',
   'modsList', 'modsSearch', 'modsInstall', 'modsUpdate', 'modsToggle', 'modsRemove', 'modsAddFile', 'openModPage', 'installUpdate',
   'newsList', 'openShop', 'adminUnlock', 'adminTokenPage', 'adminConnect', 'adminDisconnect', 'newsPickImage', 'newsSave', 'newsRemove',
+  'bannersList', 'bannersPickImage', 'bannersSave', 'bannersRemove',
 ];
 const EVENTS = ['state', 'accounts', 'crash', 'update'];
 

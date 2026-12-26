@@ -11,13 +11,16 @@ const { ModManager, search, PAGE_SIZE } = require('./mods');
 const { startGame, logPath } = require('./runner');
 const { createUpdater, fileLogger } = require('./updater');
 const relocate = require('./relocate');
-const { News, checkPassword, TOKEN_PAGE } = require('./news');
+const { GitHub, checkPassword, rawFolder, TOKEN_PAGE } = require('./github');
+const { News } = require('./news');
+const { Banners } = require('./banners');
 
 const ICON = path.join(__dirname, '../renderer/icon.png');
 const ROOT = process.env.DAYCLIENT_ROOT || path.join(app.getPath('appData'), '.dayclient');
-const BUNDLED_MODS = app.isPackaged
-  ? path.join(process.resourcesPath, 'mods')
-  : path.join(__dirname, '../../resources/mods');
+const RESOURCES = app.isPackaged ? process.resourcesPath : path.join(__dirname, '../../resources');
+const BUNDLED_MODS = path.join(RESOURCES, 'mods');
+// Mod z banerami serwerów. Gra wczytuje go prosto z launchera, więc nie ma go na liście modów.
+const BANNERS_MOD = path.join(RESOURCES, 'banners', 'dayclient-banners.jar');
 // Ustawienia, konto i logi są zawsze w ROOT. Pliki gry gracz może trzymać gdzie indziej.
 const files = {
   settings: path.join(ROOT, 'settings.json'), account: path.join(ROOT, 'account.bin'), admin: path.join(ROOT, 'admin.bin'),
@@ -39,7 +42,9 @@ let settings = { memoryMb: game.defaultMemoryMb(), hideOnLaunch: true, theme: 'a
 let state = { phase: 'idle' }; // idle | preparing | starting | running
 let working = 0; // trwające polecenia z okna, np. logowanie albo instalacja moda
 let updater = null;
-const news = new News();
+const github = new GitHub();
+const news = new News(github);
+const banners = new Banners(github);
 let admin = false; // czy podano hasło do panelu admina
 let newsImage = null; // zdjęcie wybrane w panelu, jeszcze nieopublikowane
 let update = { phase: 'none' }; // none | downloading | ready | installing
@@ -72,7 +77,7 @@ async function loadState() {
     accounts = new Accounts(JSON.parse(safeStorage.decryptString(await fsp.readFile(files.account))));
   } catch { /* brak konta */ }
   try {
-    news.token = safeStorage.decryptString(await fsp.readFile(files.admin));
+    github.token = safeStorage.decryptString(await fsp.readFile(files.admin));
   } catch { /* to nie jest komputer admina */ }
 }
 
@@ -250,6 +255,7 @@ async function play() {
     const install = await prepare(false);
     const command = game.buildCommand(install, {
       account, memoryMb: settings.memoryMb, launcherVersion: app.getVersion(),
+      jvm: [`-Dfabric.addMods=${BANNERS_MOD}`, `-Ddayclient.banners=${rawFolder('banners')}`],
     });
     setState({ phase: 'starting' });
     startGame(command, logPath(dirs), {
@@ -287,8 +293,8 @@ const asAdmin = (fn) => async (...args) => {
   return fn(...args);
 };
 
-/** Zdjęcie do aktualności, zmniejszone, żeby szybko się wczytywało u graczy. */
-async function pickNewsImage() {
+/** Wybrane zdjęcie jako JPG, zmniejszone, żeby szybko się wczytywało u graczy. */
+async function pickImage() {
   const picked = await dialog.showOpenDialog(window, {
     title: 'Wybierz zdjęcie', properties: ['openFile'], filters: [{ name: 'Zdjęcia', extensions: ['png', 'jpg', 'jpeg'] }],
   });
@@ -296,8 +302,16 @@ async function pickNewsImage() {
   let image = nativeImage.createFromPath(picked.filePaths[0]);
   if (image.isEmpty()) throw new Error('Nie udało się otworzyć tego zdjęcia.');
   if (image.getSize().width > 1280) image = image.resize({ width: 1280, quality: 'best' });
-  newsImage = image.toJPEG(88);
-  return `data:image/jpeg;base64,${newsImage.toString('base64')}`;
+  return image.toJPEG(88);
+}
+
+const jpegUrl = (data) => `data:image/jpeg;base64,${data.toString('base64')}`;
+
+/** Baner przychodzi z okna już przycięty i rozmazany. */
+function bannerPng(dataUrl) {
+  const image = nativeImage.createFromDataURL(String(dataUrl));
+  if (image.isEmpty()) throw new Error('Najpierw wybierz obraz banera.');
+  return image.toPNG();
 }
 
 const FOLDERS = { game: () => dirs.instance, mods: () => dirs.mods, logs: () => dirs.logs };
@@ -351,18 +365,23 @@ const handlers = {
   adminUnlock: async (password) => {
     if (!checkPassword(password)) throw new Error('Złe hasło.');
     admin = true;
-    return { connected: Boolean(news.token) };
+    return { connected: Boolean(github.token) };
   },
   adminTokenPage: asAdmin(() => shell.openExternal(TOKEN_PAGE)),
   adminConnect: asAdmin(async (token) => {
-    await news.connect(token);
-    if (safeStorage.isEncryptionAvailable()) await writeAtomic(files.admin, safeStorage.encryptString(news.token));
+    await github.connect(token);
+    if (safeStorage.isEncryptionAvailable()) await writeAtomic(files.admin, safeStorage.encryptString(github.token));
   }),
   adminDisconnect: asAdmin(async () => {
-    news.token = null;
+    github.token = null;
     await fsp.rm(files.admin, { force: true });
   }),
-  newsPickImage: asAdmin(pickNewsImage),
+  newsPickImage: asAdmin(async () => {
+    const picked = await pickImage();
+    if (!picked) return null;
+    newsImage = picked;
+    return jpegUrl(picked);
+  }),
   /** image: new (wybrane zdjęcie), none albo keep */
   newsSave: asAdmin(async ({ id, title, text, image }) => {
     const items = await news.save({ id, title, text, image: { new: newsImage, none: null }[image] });
@@ -370,6 +389,13 @@ const handlers = {
     return items;
   }),
   newsRemove: asAdmin((id) => news.remove(id)),
+  bannersList: asAdmin(() => banners.list()),
+  bannersPickImage: asAdmin(async () => {
+    const picked = await pickImage();
+    return picked && jpegUrl(picked);
+  }),
+  bannersSave: asAdmin((ip, dataUrl) => banners.save(ip, bannerPng(dataUrl))),
+  bannersRemove: asAdmin((ip) => banners.remove(ip)),
   installUpdate: async () => updater?.install(),
   openModPage: async (slug) => {
     if (!/^[\w!@$()`.+,"\-']{1,64}$/.test(String(slug))) throw new Error('Nieprawidłowy mod');
