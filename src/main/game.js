@@ -181,7 +181,7 @@ async function installGame(root, { onProgress = () => {}, deep = false } = {}) {
   return { dirs, vanilla, fabric, java, classpath: [...libraries.map((l) => l.path), clientJar] };
 }
 
-function buildCommand(install, { account, memoryMb, launcherVersion = '1.0.0' }) {
+function buildCommand(install, { account, memoryMb, launcherVersion = '1.0.0', jvm = [] }) {
   const { dirs, vanilla, fabric, java, classpath } = install;
   const vars = {
     auth_player_name: account.name,
@@ -205,6 +205,7 @@ function buildCommand(install, { account, memoryMb, launcherVersion = '1.0.0' })
   const args = [
     `-Xmx${memoryMb}M`,
     `-Xms${Math.min(1024, memoryMb)}M`,
+    ...jvm,
     ...flattenArguments(vanilla.arguments.jvm),
     ...flattenArguments(fabric.arguments?.jvm),
     fabric.mainClass,

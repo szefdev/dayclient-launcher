@@ -1,7 +1,7 @@
 {
   "name": "dayclient-launcher",
   "productName": "DayClient Launcher",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "Launcher Minecrafta 1.21.11 z modem DayClient",
   "author": "DayClient",
   "license": "MIT",
@@ -31,6 +31,10 @@
       {
         "from": "resources/mods",
         "to": "mods"
+      },
+      {
+        "from": "resources/banners",
+        "to": "banners"
       }
     ],
     "win": {

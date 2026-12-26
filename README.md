@@ -29,13 +29,17 @@ Launcher przyjmuje mody z Modrinth i z plików `.jar`. Brakujące zależności d
 Plików, które nie są modami na Fabric 1.21.11, nie dodaje. Aktualizacja pomija mody, których nowa wersja
 kłóci się z innymi zainstalowanymi.
 
-## Aktualności i panel admina
+## Panel admina: aktualności i banery
 
 Panel otwiera się skrótem **F2 + W** i hasłem. Za pierwszym razem prosi o token GitHuba z dostępem tylko do tego
 repozytorium i uprawnieniem **Contents: Read and write**. Token zostaje zaszyfrowany na komputerze admina.
 Kod launchera jest publiczny, więc samo hasło nie daje prawa do publikowania. Decyduje o nim token.
 
-Wpisy są w `news/news.json` na gałęzi `main`, a zdjęcia obok. Gracze widzą zmiany po kilku minutach, bez nowej wersji launchera.
+Baner to lekko rozmazany obraz za serwerem o podanym IP na liście serwerów w grze. Rysuje go mały mod
+z folderu `banners-mod/`, który launcher sam dołącza do gry. Po zmianie moda uruchom w tym folderze `gradle dist`
+(Gradle 9.5 lub nowszy, Java 21) i zapisz w repozytorium nowy `resources/banners/dayclient-banners.jar`.
+
+Banery są w `banners/`. Wpisy są w `news/news.json` na gałęzi `main`, a zdjęcia obok. Gracze widzą zmiany po kilku minutach, bez nowej wersji launchera.
 
 ## Praca nad kodem
 
@@ -50,7 +54,8 @@ node scripts/smoke.js /tmp/test   # prawdziwy start gry w trybie demo
 - `src/main/game.js` pobiera grę i buduje komendę startową
 - `src/main/mods.js` obsługuje mody i Modrinth
 - `src/main/jar.js` czyta wymagania zapisane w pliku moda
-- `src/main/news.js` czyta i publikuje aktualności
+- `src/main/github.js` zapisuje w repozytorium treści z panelu admina
+- `src/main/news.js` i `src/main/banners.js` obsługują aktualności i banery serwerów
 - `src/main/relocate.js` przenosi pliki gry do innego folderu
 - `src/renderer/scene.js` rysuje tło z porą dnia
 - `src/main/accounts.js` pamięta zapisane konta
