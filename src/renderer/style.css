@@ -76,11 +76,21 @@ section { height: 100%; }
 @media (prefers-reduced-motion: reduce) { #play.wait #play-fill { animation: none; } }
 #progress-label { min-height: 21px; margin-top: 12px; color: var(--soft); }
 
-#account { position: absolute; top: 16px; right: 24px; display: flex; align-items: center; gap: 12px; padding: 6px; border-radius: 14px; background: color-mix(in srgb, var(--deep) 62%, transparent); }
-#account button { background: none; }
-#account button:hover:not(:disabled) { background: var(--fill-hover); }
-#account canvas { width: 40px; height: 40px; border-radius: 8px; image-rendering: pixelated; }
-#account strong { max-width: 180px; overflow: hidden; text-overflow: ellipsis; font-weight: 500; }
+#account { position: absolute; top: 16px; right: 24px; min-height: 52px; background: color-mix(in srgb, var(--deep) 62%, transparent); border-radius: 14px; }
+#account.signed-in { gap: 12px; padding: 6px 14px 6px 6px; }
+#account:hover:not(:disabled) { background: color-mix(in srgb, var(--deep) 80%, transparent); }
+#account canvas, .account canvas { width: 40px; height: 40px; flex: none; border-radius: 8px; image-rendering: pixelated; }
+#account strong, .account strong { overflow: hidden; text-overflow: ellipsis; font-weight: 500; }
+#account strong { max-width: 180px; }
+#account-menu { inset: 120px 24px auto auto; width: 300px; margin: 0; padding: 8px; color: var(--text); background: color-mix(in srgb, var(--deep) 94%, white); border: 0; border-radius: 14px; box-shadow: 0 16px 50px #0008; }
+#account-menu ul { max-height: 50vh; overflow-y: auto; }
+#account-menu li { display: flex; align-items: center; gap: 4px; }
+#account-menu button { background: none; }
+#account-menu button:hover:not(:disabled) { background: var(--fill-hover); }
+#account-menu .account { flex: 1; justify-content: flex-start; min-width: 0; gap: 12px; padding: 6px 10px 6px 6px; }
+#account-menu .account span { display: grid; flex: 1; min-width: 0; text-align: left; line-height: 1.35; }
+.account small { color: var(--accent); font-weight: 400; }
+#account-add { width: 100%; margin-top: 4px; }
 #update { position: absolute; right: 24px; bottom: 24px; display: grid; gap: 12px; width: 290px; padding: 16px; border-radius: 14px; background: color-mix(in srgb, var(--deep) 86%, transparent); }
 
 /* Mody */

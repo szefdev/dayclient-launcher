@@ -19,6 +19,10 @@ Exe na próbę, bez wydania: **Actions → Zbuduj exe → Run workflow**.
 
 Podmień plik w `resources/mods/` (musi tam być dokładnie jeden `.jar`) i zrób nową wersję.
 
+## Konta
+
+Kliknij nick w prawym górnym rogu, żeby dodać kolejne konto, przełączyć się albo wylogować. Gra uruchamia się na wybranym koncie.
+
 ## Mody
 
 Launcher przyjmuje mody z Modrinth i z plików `.jar`. Brakujące zależności dociąga sam z Modrinth.
@@ -49,6 +53,7 @@ node scripts/smoke.js /tmp/test   # prawdziwy start gry w trybie demo
 - `src/main/news.js` czyta i publikuje aktualności
 - `src/main/relocate.js` przenosi pliki gry do innego folderu
 - `src/renderer/scene.js` rysuje tło z porą dnia
+- `src/main/accounts.js` pamięta zapisane konta
 - `src/main/auth.js` obsługuje logowanie Microsoft
 - `build/logo.svg` to logo; po zmianie uruchom `python3 scripts/make-logo.py`
 
