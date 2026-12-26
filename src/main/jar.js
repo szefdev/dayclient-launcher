@@ -2,17 +2,18 @@
 /** Odczyt fabric.mod.json z pliku moda i porównywanie wersji tak, jak robi to Fabric Loader. */
 const fsp = require('node:fs/promises');
 const zlib = require('node:zlib');
+const { t } = require('../renderer/i18n');
 
 const MAX_ENTRY = 256 * 1024 * 1024;
 
 function zipEntries(buf) {
   let end = buf.length - 22;
   while (end >= 0 && buf.readUInt32LE(end) !== 0x06054b50) end--;
-  if (end < 0) throw new Error('To nie jest archiwum zip');
+  if (end < 0) throw new Error(t('To nie jest archiwum zip'));
   const entries = new Map();
   let pos = buf.readUInt32LE(end + 16);
   for (let i = buf.readUInt16LE(end + 10); i > 0; i--) {
-    if (buf.readUInt32LE(pos) !== 0x02014b50) throw new Error('Uszkodzone archiwum');
+    if (buf.readUInt32LE(pos) !== 0x02014b50) throw new Error(t('Uszkodzone archiwum'));
     const nameLength = buf.readUInt16LE(pos + 28);
     entries.set(buf.toString('utf8', pos + 46, pos + 46 + nameLength), {
       method: buf.readUInt16LE(pos + 10), size: buf.readUInt32LE(pos + 20), offset: buf.readUInt32LE(pos + 42),
@@ -61,7 +62,7 @@ async function readMeta(file) {
   try {
     return metaFromBuffer(await fsp.readFile(file));
   } catch (e) {
-    if (e.code) throw e.code.startsWith('E') ? e : new Error('Uszkodzony plik moda');
+    if (e.code) throw e.code.startsWith('E') ? e : new Error(t('Uszkodzony plik moda'));
     return null;
   }
 }
@@ -132,7 +133,7 @@ function termMatches(version, term) {
 
 /** Zakres z fabric.mod.json: napis (spacja = i) albo lista (dowolny pasuje). */
 function versionMatches(version, range) {
-  return [].concat(range).some((r) => String(r).trim().split(/\s+/).filter(Boolean).every((t) => termMatches(version, t)));
+  return [].concat(range).some((r) => String(r).trim().split(/\s+/).filter(Boolean).every((term) => termMatches(version, term)));
 }
 
 module.exports = { readMeta, versionMatches };

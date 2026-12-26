@@ -3,6 +3,7 @@
 const net = require('node:net');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
+const { t } = require('../renderer/i18n');
 
 // Publiczny numer aplikacji z https://discord.com/developers/applications. Jej nazwę widać na profilu gracza.
 const CLIENT_ID = '1586315539477831799';
@@ -147,11 +148,11 @@ function publicHost(host) {
 function activity({ phase, place, since, mcVersion }) {
   const base = { timestamps: { start: since }, assets: { large_image: LOGO, large_text: 'DayClient' }, instance: false };
   if (phase !== 'running') {
-    return { ...base, details: 'W launcherze', ...(phase === 'starting' && { state: 'Uruchamia grę' }) };
+    return { ...base, details: t('W launcherze'), ...(phase === 'starting' && { state: t('Uruchamia grę') }) };
   }
   const host = place.kind === 'server' && publicHost(place.host);
-  const state = { menu: 'W menu gry', world: 'We własnym świecie', server: host ? `Na serwerze ${host}` : 'Na serwerze' }[place.kind];
-  return { ...base, details: `Gra w Minecraft ${mcVersion}`, state };
+  const state = { menu: t('W menu gry'), world: t('We własnym świecie'), server: host ? t('Na serwerze {host}', { host }) : t('Na serwerze') }[place.kind];
+  return { ...base, details: t('Gra w Minecraft {version}', { version: mcVersion }), state };
 }
 
 module.exports = { createDiscord, activity, publicHost, encode, decoder, enabled: Boolean(CLIENT_ID) };

@@ -46,6 +46,11 @@ Launcher pokazuje na profilu gracza, czy jest w launcherze, w menu gry, we włas
 adresy IP są ukryte. Gracz może to wyłączyć w Ustawieniach. Nazwa i numer aplikacji (`CLIENT_ID` w `src/main/discord.js`)
 pochodzą z https://discord.com/developers/applications. Bez numeru status jest wyłączony.
 
+## Języki
+
+Launcher działa po polsku i po angielsku. Nowy gracz dostaje język systemu, a zmienia go w Ustawieniach.
+Tłumaczenia są w `src/renderer/i18n.js`: kluczem jest polski tekst z kodu. Test przerywa się, gdy nowy tekst nie ma tłumaczenia.
+
 ## Praca nad kodem
 
 ```

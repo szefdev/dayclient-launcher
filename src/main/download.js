@@ -4,6 +4,7 @@ const fsp = require('node:fs/promises');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { once } = require('node:events');
+const { t } = require('../renderer/i18n');
 
 const STALL_MS = 30_000;
 let fetchImpl = (...args) => globalThis.fetch(...args);
@@ -16,7 +17,7 @@ function configure(options) {
 
 class HttpError extends Error {
   constructor(status, url, body) {
-    super(`Serwer ${new URL(url).host} odpowiedział błędem ${status}`);
+    super(t('Serwer {host} odpowiedział błędem {status}', { host: new URL(url).host, status }));
     this.status = status;
     this.body = body;
   }
@@ -79,7 +80,7 @@ function downloadFile(url, dest, { sha1, sha512, executable, onBytes = () => {} 
     let timer;
     const arm = () => {
       clearTimeout(timer);
-      timer = setTimeout(() => controller.abort(new Error(`Pobieranie stanęło: ${url}`)), STALL_MS);
+      timer = setTimeout(() => controller.abort(new Error(t('Pobieranie stanęło: {url}', { url }))), STALL_MS);
     };
     let received = 0;
     try {
@@ -136,7 +137,7 @@ async function pool(items, limit, worker) {
 async function downloadAll(entries, { label, onProgress = () => {}, deep = false, concurrency = 24 }) {
   const unique = [...new Map(entries.map((e) => [e.path, e])).values()];
   const missing = [];
-  onProgress({ label: `Sprawdzam: ${label}`, percent: null });
+  onProgress({ label: t('Sprawdzam: {name}', { name: label }), percent: null });
   await pool(unique, 32, async (e) => {
     if (!(await isValid(e.path, e, deep))) missing.push(e);
   });
@@ -151,7 +152,7 @@ async function downloadAll(entries, { label, onProgress = () => {}, deep = false
     if (!force && now - last < 100) return;
     last = now;
     const ratio = totalBytes ? bytes / totalBytes : files / missing.length;
-    onProgress({ label: `Pobieram: ${label}`, percent: Math.max(0, Math.min(100, ratio * 100)), files, total: missing.length });
+    onProgress({ label: t('Pobieram: {name}', { name: label }), percent: Math.max(0, Math.min(100, ratio * 100)), files, total: missing.length });
   };
   report(true);
   await pool(missing, concurrency, async (e) => {

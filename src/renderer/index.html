@@ -148,6 +148,16 @@
       <header><h2>Ustawienia</h2></header>
 
       <div class="setting">
+        <div><h3>Język / Language</h3><p>Aktualności zostają w języku, w którym powstały.</p></div>
+        <div class="control">
+          <div class="choice" role="radiogroup" aria-label="Język / Language">
+            <label><input type="radio" name="language" value="pl"><span lang="pl">Polski</span></label>
+            <label><input type="radio" name="language" value="en"><span lang="en">English</span></label>
+          </div>
+        </div>
+      </div>
+
+      <div class="setting">
         <div><h3>Folder gry</h3><p>Światy, mody i pliki Minecrafta. Launcher może je przenieść na inny dysk.</p></div>
         <div class="control">
           <output id="game-dir"></output>
@@ -252,6 +262,7 @@
   </dialog>
 
   <div id="toast" role="alert" hidden></div>
+  <script src="i18n.js"></script>
   <script src="scene.js"></script>
   <script src="app.js"></script>
 </body>

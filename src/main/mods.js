@@ -6,6 +6,7 @@ const { json, downloadFile, hashFile } = require('./download');
 const { MC_VERSION } = require('./game');
 const { readMeta, versionMatches } = require('./jar');
 const { jars } = require('./launchers');
+const { t } = require('../renderer/i18n');
 
 const API = 'https://api.modrinth.com/v2';
 const FABRIC_API_ID = 'P7dR8mSH';
@@ -54,7 +55,7 @@ async function latestVersion(projectId) {
 
 function safeJarName(name) {
   const base = path.basename(String(name).replace(/\\/g, '/')).replace(/[<>:"|?*\x00-\x1f]/g, '_');
-  if (!/\.jar$/i.test(base) || base.startsWith('.')) throw new Error(`Nieprawidłowa nazwa pliku moda: ${name}`);
+  if (!/\.jar$/i.test(base) || base.startsWith('.')) throw new Error(t('Nieprawidłowa nazwa pliku moda: {name}', { name }));
   return base;
 }
 
@@ -107,9 +108,9 @@ class ModManager {
   /** Kopiuje DayClienta z launchera i pilnuje, żeby było Fabric API. */
   ensureRequired(onProgress = () => {}) {
     return this.locked(async () => {
-      onProgress({ label: 'Przygotowuję DayClient', percent: null });
+      onProgress({ label: t('Przygotowuję DayClient'), percent: null });
       const jars = (await fsp.readdir(this.bundledDir)).filter((n) => n.endsWith('.jar'));
-      if (jars.length !== 1) throw new Error('W launcherze musi być dokładnie jeden plik DayClient');
+      if (jars.length !== 1) throw new Error(t('W launcherze musi być dokładnie jeden plik DayClient'));
       const index = await this.readIndex();
       const source = path.join(this.bundledDir, jars[0]);
       const target = path.join(this.modsDir, jars[0]);
@@ -127,7 +128,7 @@ class ModManager {
       if (!onDisk) {
         const manual = files.some((f) => f.enabled && /^fabric-api-/i.test(f.file));
         if (!manual) {
-          onProgress({ label: 'Pobieram Fabric API', percent: null });
+          onProgress({ label: t('Pobieram Fabric API'), percent: null });
           await this.installInto(index, { projectId: FABRIC_API_ID });
         }
       } else if (!onDisk.enabled) {
@@ -275,7 +276,7 @@ class ModManager {
         const key = version.project_id; // id mogło być skrótem (slug)
         if (plan.has(key)) return;
         const file = version.files.find((f) => f.primary) || version.files[0];
-        if (new URL(file.url).protocol !== 'https:') throw new Error('Nieprawidłowy adres moda');
+        if (new URL(file.url).protocol !== 'https:') throw new Error(t('Nieprawidłowy adres moda'));
         if (!file.hashes?.sha512) throw new Error(`Brak sumy kontrolnej moda ${file.filename}`);
         const name = safeJarName(file.filename);
         const target = path.join(staging, name);
@@ -378,7 +379,7 @@ class ModManager {
     const replaced = (f) => [...plan].some(([id, p]) => f.file === p.name || f.file === index.mods[id]?.file || (p.meta && f.meta?.id === p.meta.id));
     for (const p of plan.values()) {
       if (index.bundled && p.meta && installed.some((f) => f.file === index.bundled && f.meta?.id === p.meta.id)) {
-        throw new Error('DayClient jest już w launcherze');
+        throw new Error(t('DayClient jest już w launcherze'));
       }
     }
     const news = [...plan.values()].filter((p) => p.meta).map((p) => p.meta);
@@ -388,25 +389,25 @@ class ModManager {
     const warnings = [];
     for (const mod of all) {
       for (const [modId, range] of Object.entries(mod.depends)) {
-        const text = [].concat(range).join(' lub ');
+        const text = [].concat(range).join(t(' lub '));
         if (modId === 'minecraft') {
           if (isNew.has(mod) && !versionMatches(MC_VERSION, range)) {
-            throw new ConflictError(`${mod.name} jest na Minecrafta ${text}, a DayClient działa na ${MC_VERSION}`);
+            throw new ConflictError(t('{mod} jest na Minecrafta {range}, a DayClient działa na {version}', { mod: mod.name, range: text, version: MC_VERSION }));
           }
           continue;
         }
         if (BUILTIN.has(modId)) continue;
         const provider = all.find((m) => m.provided.has(modId));
         if (!provider) {
-          if (isNew.has(mod)) warnings.push(`${mod.name} wymaga moda ${modId}, którego nie udało się znaleźć. Dodaj go ręcznie.`);
+          if (isNew.has(mod)) warnings.push(t('{mod} wymaga moda {id}, którego nie udało się znaleźć. Dodaj go ręcznie.', { mod: mod.name, id: modId }));
         } else if ((isNew.has(mod) || isNew.has(provider)) && !versionMatches(provider.provided.get(modId), range)) {
-          throw new ConflictError(`${mod.name} wymaga ${provider.name} w wersji ${text}, a dostępna jest ${provider.provided.get(modId)}`);
+          throw new ConflictError(t('{mod} wymaga {other} w wersji {range}, a dostępna jest {version}', { mod: mod.name, other: provider.name, range: text, version: provider.provided.get(modId) }));
         }
       }
       for (const [modId, range] of Object.entries(mod.breaks)) {
         const other = all.find((m) => m !== mod && m.provided.has(modId));
         if (other && (isNew.has(mod) || isNew.has(other)) && versionMatches(other.provided.get(modId), range)) {
-          throw new ConflictError(`${mod.name} nie działa razem z ${other.name}`);
+          throw new ConflictError(t('{mod} nie działa razem z {other}', { mod: mod.name, other: other.name }));
         }
       }
     }
@@ -444,8 +445,8 @@ class ModManager {
 
   async assertOptional(file) {
     const mod = (await this.list()).find((m) => m.file === file);
-    if (!mod) throw new Error('Nie ma takiego moda');
-    if (mod.required) throw new Error(`${mod.title} jest wymagany do działania klienta`);
+    if (!mod) throw new Error(t('Nie ma takiego moda'));
+    if (mod.required) throw new Error(t('{mod} jest wymagany do działania klienta', { mod: mod.title }));
     return mod;
   }
 

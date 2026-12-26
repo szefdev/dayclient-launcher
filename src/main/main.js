@@ -16,6 +16,7 @@ const { News } = require('./news');
 const { findInstances, modsFolder } = require('./launchers');
 const { createPlaceTracker } = require('./place');
 const discord = require('./discord');
+const { t, setLanguage, LANGUAGES } = require('../renderer/i18n');
 
 const ICON = path.join(__dirname, '../renderer/icon.png');
 const ROOT = process.env.DAYCLIENT_ROOT || path.join(app.getPath('appData'), '.dayclient');
@@ -39,7 +40,7 @@ const maxMemory = Math.max(2048, Math.floor(os.totalmem() / 1024 / 1024 / 512) *
 let window = null;
 let accounts = new Accounts();
 const THEMES = ['auto', 'dawn', 'day', 'dusk', 'night'];
-let settings = { memoryMb: game.defaultMemoryMb(), hideOnLaunch: true, discord: true, theme: 'auto', gameDir: ROOT };
+let settings = { memoryMb: game.defaultMemoryMb(), hideOnLaunch: true, discord: true, theme: 'auto', language: 'pl', gameDir: ROOT };
 let state = { phase: 'idle' }; // idle | preparing | starting | running
 let working = 0; // trwające polecenia z okna, np. logowanie albo instalacja moda
 let updater = null;
@@ -82,11 +83,13 @@ async function writeAtomic(file, data) {
 }
 
 async function loadState() {
+  let saved = null;
   try {
-    const saved = JSON.parse(await fsp.readFile(files.settings, 'utf8'));
+    saved = JSON.parse(await fsp.readFile(files.settings, 'utf8'));
     applySettings(saved);
     if (typeof saved.gameDir === 'string' && path.isAbsolute(saved.gameDir)) settings.gameDir = saved.gameDir;
   } catch { /* pierwsze uruchomienie */ }
+  if (!LANGUAGES.includes(saved?.language)) await chooseFirstLanguage(Boolean(saved));
   await relocate.recover({ journal: files.journal, current: settings.gameDir }).catch((e) => console.error('[przenoszenie]', e));
   useGameDir(settings.gameDir);
   try {
@@ -97,12 +100,21 @@ async function loadState() {
   } catch { /* to nie jest komputer admina */ }
 }
 
+/** Nowy gracz dostaje język systemu. U tych, którzy grali przed dodaniem angielskiego, zostaje polski. */
+async function chooseFirstLanguage(hadSettings) {
+  const known = hadSettings || await fsp.access(files.account).then(() => true, () => false);
+  applySettings({ language: known || app.getLocale().startsWith('pl') ? 'pl' : 'en' });
+  await writeAtomic(files.settings, JSON.stringify(settings, null, 2)).catch((e) => console.error('[język]', e));
+}
+
 function applySettings(input) {
   const memory = Math.round(Number(input.memoryMb) / 512) * 512;
   if (Number.isFinite(memory)) settings.memoryMb = Math.max(2048, Math.min(maxMemory, memory));
   if (typeof input.hideOnLaunch === 'boolean') settings.hideOnLaunch = input.hideOnLaunch;
   if (typeof input.discord === 'boolean') settings.discord = input.discord;
   if (THEMES.includes(input.theme)) settings.theme = input.theme;
+  if (LANGUAGES.includes(input.language)) settings.language = input.language;
+  setLanguage(settings.language);
 }
 
 async function saveAccounts() {
@@ -118,7 +130,7 @@ async function saveAccounts() {
 function askForCode() {
   return new Promise((resolve, reject) => {
     const popup = new BrowserWindow({
-      parent: window, modal: true, width: 520, height: 680, title: 'Logowanie Microsoft', icon: ICON,
+      parent: window, modal: true, width: 520, height: 680, title: t('Logowanie Microsoft'), icon: ICON,
       autoHideMenuBar: true, backgroundColor: '#ffffff',
       webPreferences: { partition: `login-${Date.now()}`, sandbox: true, contextIsolation: true, nodeIntegration: false },
     });
@@ -131,7 +143,7 @@ function askForCode() {
       setImmediate(() => popup.destroy());
       if (result.code) resolve(result.code);
       else if (result.error === 'access_denied') resolve(null);
-      else reject(new auth.AuthError(`Microsoft zwrócił błąd: ${result.error}`));
+      else reject(new auth.AuthError(t('Microsoft zwrócił błąd: {code}', { code: result.error })));
     };
     popup.webContents.on('will-redirect', check);
     popup.webContents.on('will-navigate', check);
@@ -145,7 +157,7 @@ function askForCode() {
       if (done || e.code === 'ERR_ABORTED') return;
       done = true;
       popup.destroy();
-      reject(new Error('Nie udało się otworzyć strony logowania. Sprawdź internet.'));
+      reject(new Error(t('Nie udało się otworzyć strony logowania. Sprawdź internet.')));
     });
   });
 }
@@ -186,7 +198,7 @@ async function selectAccount(id) {
 async function freshActive() {
   await profileRefresh;
   const before = accounts.active;
-  if (!before) throw new Error('Najpierw zaloguj się kontem Microsoft.');
+  if (!before) throw new Error(t('Najpierw zaloguj się kontem Microsoft.'));
   try {
     const fresh = await auth.freshAccount(before);
     if (fresh !== before && accounts.update(before, fresh)) await saveAccounts();
@@ -198,8 +210,8 @@ async function freshActive() {
 }
 
 function busyGuard() {
-  if (update.phase === 'installing') throw new Error('Launcher właśnie się aktualizuje.');
-  if (state.phase !== 'idle') throw new Error('Poczekaj, aż gra się zakończy albo skończy się pobieranie.');
+  if (update.phase === 'installing') throw new Error(t('Launcher właśnie się aktualizuje.'));
+  if (state.phase !== 'idle') throw new Error(t('Poczekaj, aż gra się zakończy albo skończy się pobieranie.'));
 }
 
 /** Np. odłączony dysk. Bez tego mody i światy wyglądałyby na skasowane. */
@@ -207,13 +219,13 @@ async function assertGameDir() {
   try {
     await fsp.mkdir(settings.gameDir, { recursive: true });
   } catch {
-    throw new Error(`Folder gry jest niedostępny: ${settings.gameDir}. Podłącz dysk albo zmień folder w ustawieniach.`);
+    throw new Error(t('Folder gry jest niedostępny: {path}. Podłącz dysk albo zmień folder w ustawieniach.', { path: settings.gameDir }));
   }
 }
 
 async function chooseGameDir() {
   const picked = await dialog.showOpenDialog(window, {
-    title: 'Wybierz folder na pliki gry', properties: ['openDirectory', 'createDirectory'], defaultPath: settings.gameDir,
+    title: t('Wybierz folder na pliki gry'), properties: ['openDirectory', 'createDirectory'], defaultPath: settings.gameDir,
   });
   return picked.canceled || !picked.filePaths.length ? null : checkGameDir(await relocate.resolveTarget(picked.filePaths[0]));
 }
@@ -226,11 +238,11 @@ async function checkGameDir(target) {
 /** move: przenieś obecne pliki. Inaczej launcher używa tego, co jest w nowym folderze, a stare zostają. */
 async function changeGameDir(target, move) {
   busyGuard();
-  if (typeof target !== 'string' || !path.isAbsolute(target)) throw new Error('Nieprawidłowy folder');
-  setState({ phase: 'preparing', label: 'Przenoszę pliki gry', percent: null });
+  if (typeof target !== 'string' || !path.isAbsolute(target)) throw new Error(t('Nieprawidłowy folder'));
+  setState({ phase: 'preparing', label: t('Przenoszę pliki gry'), percent: null });
   try {
     const { hasGame } = await checkGameDir(target);
-    if (move && hasGame) throw new Error('W tym folderze są już pliki gry. Wybierz pusty folder albo użyj tych plików.');
+    if (move && hasGame) throw new Error(t('W tym folderze są już pliki gry. Wybierz pusty folder albo użyj tych plików.'));
     await relocate.assertWritable(target);
     const commit = async () => {
       const next = { ...settings, gameDir: target };
@@ -245,7 +257,7 @@ async function changeGameDir(target, move) {
         onProgress: (percent) => {
           if (Date.now() - last < 100) return;
           last = Date.now();
-          onProgress({ label: 'Przenoszę pliki gry', percent });
+          onProgress({ label: t('Przenoszę pliki gry'), percent });
         },
       });
     } else {
@@ -266,7 +278,7 @@ async function prepare(deep) {
 
 async function play() {
   busyGuard();
-  onProgress({ label: 'Sprawdzam konto', percent: null });
+  onProgress({ label: t('Sprawdzam konto'), percent: null });
   try {
     const account = await freshActive();
     const install = await prepare(false);
@@ -286,7 +298,7 @@ async function play() {
         tracker.stop();
         setState({ phase: 'idle' });
         const failed = error || code !== 0 || !ready;
-        if (failed) send('crash', { message: error ? error.message : code === null ? 'Gra została przerwana.' : `Kod wyjścia: ${code}`, log });
+        if (failed) send('crash', { message: error ? error.message : code === null ? t('Gra została przerwana.') : t('Kod wyjścia: {code}', { code }), log });
         window?.show();
       },
     });
@@ -310,18 +322,18 @@ async function repair() {
 const whenIdle = (fn) => async (...args) => { busyGuard(); return fn(...args); };
 
 const asAdmin = (fn) => async (...args) => {
-  if (!admin) throw new Error('Najpierw otwórz panel admina.');
+  if (!admin) throw new Error(t('Najpierw otwórz panel admina.'));
   return fn(...args);
 };
 
 /** Wybrane zdjęcie jako JPG, zmniejszone, żeby szybko się wczytywało u graczy. */
 async function pickImage() {
   const picked = await dialog.showOpenDialog(window, {
-    title: 'Wybierz zdjęcie', properties: ['openFile'], filters: [{ name: 'Zdjęcia', extensions: ['png', 'jpg', 'jpeg'] }],
+    title: t('Wybierz zdjęcie'), properties: ['openFile'], filters: [{ name: t('Zdjęcia'), extensions: ['png', 'jpg', 'jpeg'] }],
   });
   if (picked.canceled || !picked.filePaths.length) return null;
   let image = nativeImage.createFromPath(picked.filePaths[0]);
-  if (image.isEmpty()) throw new Error('Nie udało się otworzyć tego zdjęcia.');
+  if (image.isEmpty()) throw new Error(t('Nie udało się otworzyć tego zdjęcia.'));
   if (image.getSize().width > 1280) image = image.resize({ width: 1280, quality: 'best' });
   return image.toJPEG(88);
 }
@@ -334,7 +346,7 @@ async function importInstances() {
 }
 
 async function importPickFolder() {
-  const picked = await dialog.showOpenDialog(window, { title: 'Wybierz folder z modami lub instancję', properties: ['openDirectory'] });
+  const picked = await dialog.showOpenDialog(window, { title: t('Wybierz folder z modami lub instancję'), properties: ['openDirectory'] });
   if (picked.canceled || !picked.filePaths.length) return null;
   const instance = await modsFolder(picked.filePaths[0]);
   instances.push(instance);
@@ -343,7 +355,7 @@ async function importPickFolder() {
 
 /** Okno podaje tylko foldery, które wcześniej dostało z listy. */
 function knownInstance(dir) {
-  if (!instances.some((i) => i.dir === dir)) throw new Error('Nieznany folder modów.');
+  if (!instances.some((i) => i.dir === dir)) throw new Error(t('Nieznany folder modów.'));
   return dir;
 }
 
@@ -362,14 +374,16 @@ const handlers = {
   play,
   repair,
   saveSettings: async (input) => {
+    const before = settings.language;
     applySettings(input || {});
     showOnDiscord();
     await writeAtomic(files.settings, JSON.stringify(settings, null, 2));
+    if (settings.language !== before) setImmediate(() => loadPage('settings'));
     return settings;
   },
   openFolder: async (name) => {
     const folder = Object.hasOwn(FOLDERS, name) ? FOLDERS[name]() : null;
-    if (!folder) throw new Error('Nieznany folder');
+    if (!folder) throw new Error(t('Nieznany folder'));
     await fsp.mkdir(folder, { recursive: true });
     await shell.openPath(folder);
   },
@@ -384,7 +398,7 @@ const handlers = {
   modsRemove: whenIdle((file) => mods.remove(String(file))),
   modsAddFile: whenIdle(async () => {
     const picked = await dialog.showOpenDialog(window, {
-      title: 'Wybierz pliki modów', properties: ['openFile', 'multiSelections'], filters: [{ name: 'Mody', extensions: ['jar'] }],
+      title: t('Wybierz pliki modów'), properties: ['openFile', 'multiSelections'], filters: [{ name: t('Mody'), extensions: ['jar'] }],
     });
     const result = { added: [], warnings: [] };
     for (const file of picked.filePaths) {
@@ -397,7 +411,7 @@ const handlers = {
   newsList: () => news.list(),
   openShop: () => shell.openExternal('https://dayclient.eu/shop'),
   adminUnlock: async (password) => {
-    if (!checkPassword(password)) throw new Error('Złe hasło.');
+    if (!checkPassword(password)) throw new Error(t('Złe hasło.'));
     admin = true;
     return { connected: Boolean(github.token) };
   },
@@ -435,7 +449,7 @@ const handlers = {
   importMods: whenIdle((dir, names) => mods.importFrom(knownInstance(dir), names, (progress) => send('import', progress))),
   installUpdate: async () => updater?.install(),
   openModPage: async (slug) => {
-    if (!/^[\w!@$()`.+,"\-']{1,64}$/.test(String(slug))) throw new Error('Nieprawidłowy mod');
+    if (!/^[\w!@$()`.+,"\-']{1,64}$/.test(String(slug))) throw new Error(t('Nieprawidłowy mod'));
     await shell.openExternal(`https://modrinth.com/mod/${encodeURIComponent(slug)}`);
   },
 };
@@ -449,7 +463,7 @@ for (const [name, handler] of Object.entries(handlers)) {
       return { data: await handler(...args) };
     } catch (e) {
       console.error(`[${name}]`, e);
-      return { error: e instanceof TypeError && /fetch/.test(e.message) ? 'Brak połączenia z internetem.' : friendly(e) };
+      return { error: e instanceof TypeError && /fetch/.test(e.message) ? t('Brak połączenia z internetem.') : friendly(e) };
     } finally {
       if (counts) working--;
       updater?.installWhenIdle();
@@ -458,10 +472,10 @@ for (const [name, handler] of Object.entries(handlers)) {
 }
 
 function friendly(e) {
-  if (/net::ERR_(INTERNET|NAME|CONNECTION|NETWORK|ADDRESS|PROXY|TUNNEL)/.test(e.message)) return 'Brak połączenia z serwerem. Sprawdź internet i spróbuj ponownie.';
-  if (e.name === 'TimeoutError') return 'Serwer nie odpowiada. Spróbuj ponownie za chwilę.';
-  if (e.code === 'ENOSPC') return 'Brakuje miejsca na dysku.';
-  if (e.code === 'EBUSY' || e.code === 'EPERM') return 'Plik jest używany przez inny program. Zamknij Minecrafta i spróbuj ponownie.';
+  if (/net::ERR_(INTERNET|NAME|CONNECTION|NETWORK|ADDRESS|PROXY|TUNNEL)/.test(e.message)) return t('Brak połączenia z serwerem. Sprawdź internet i spróbuj ponownie.');
+  if (e.name === 'TimeoutError') return t('Serwer nie odpowiada. Spróbuj ponownie za chwilę.');
+  if (e.code === 'ENOSPC') return t('Brakuje miejsca na dysku.');
+  if (e.code === 'EBUSY' || e.code === 'EPERM') return t('Plik jest używany przez inny program. Zamknij Minecrafta i spróbuj ponownie.');
   return e.message;
 }
 
@@ -481,6 +495,11 @@ function startUpdater() {
   updater.start();
 }
 
+/** Zmiana języka wczytuje okno od nowa i wraca na tę samą stronę. */
+function loadPage(page = 'play') {
+  window?.loadFile(path.join(__dirname, '../renderer/index.html'), { query: { lang: settings.language, page } });
+}
+
 function createWindow() {
   window = new BrowserWindow({
     width: 1160, height: 740, minWidth: 900, minHeight: 600, title: 'DayClient Launcher', icon: ICON,
@@ -493,7 +512,7 @@ function createWindow() {
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   window.webContents.on('will-navigate', (e) => e.preventDefault());
   window.on('closed', () => { window = null; });
-  window.loadFile(path.join(__dirname, '../renderer/index.html'));
+  loadPage();
 }
 
 app.setAppUserModelId('eu.dayclient.launcher');
