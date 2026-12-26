@@ -3,7 +3,8 @@ const $ = (id) => document.getElementById(id);
 const api = window.launcher;
 
 let info;
-let account = null;
+let accounts = { activeId: null, list: [] };
+const active = () => accounts.list.find((a) => a.id === accounts.activeId);
 let state = { phase: 'idle' };
 let installed = [];
 let hits = [];
@@ -13,7 +14,7 @@ const installing = new Set();
 
 function el(tag, props = {}, ...children) {
   const node = Object.assign(document.createElement(tag), props);
-  node.append(...children.filter((c) => c != null));
+  node.append(...children.filter((c) => c != null && c !== false));
   return node;
 }
 
@@ -68,7 +69,7 @@ function renderPlay() {
   button.classList.toggle('wait', (phase === 'preparing' && !known) || phase === 'starting');
   $('play-fill').style.width = known ? `${percent}%` : '';
   $('play-label').textContent = {
-    idle: loggingIn ? 'Logowanie…' : account ? 'Graj' : 'Zaloguj się i graj',
+    idle: loggingIn ? 'Logowanie…' : active() ? 'Graj' : 'Zaloguj się i graj',
     preparing: known ? `${Math.floor(percent)}%` : 'Chwila…', starting: 'Uruchamiam…', running: 'Miłej gry!',
   }[phase];
   $('progress-label').textContent = {
@@ -78,11 +79,12 @@ function renderPlay() {
   Scene.pause(phase === 'running');
 }
 
+/** Zwraca false, gdy gracz zamknął okno logowania. */
 async function login() {
   loggingIn = true;
   renderAccount();
   try {
-    account = await api.login();
+    return await api.login();
   } finally {
     loggingIn = false;
     renderAccount();
@@ -112,18 +114,41 @@ function playerHead(skin) {
 }
 
 function renderAccount() {
-  const box = $('account');
-  if (account) {
-    const out = el('button', { className: 'icon', title: 'Wyloguj', ariaLabel: 'Wyloguj' }, icon('log-out'));
-    out.onclick = () => act(out, () => api.logout());
-    box.replaceChildren(playerHead(account.skin), el('strong', { textContent: account.name }), out);
-  } else {
-    const button = el('button', { textContent: 'Zaloguj się', disabled: loggingIn });
-    button.onclick = () => act(null, login);
-    box.replaceChildren(button);
-  }
+  const account = active();
+  $('account').disabled = loggingIn;
+  if (account) $('account').replaceChildren(playerHead(account.skin), el('strong', { textContent: account.name }), icon('chevron-down'));
+  else $('account').textContent = 'Zaloguj się';
+  $('account').classList.toggle('signed-in', Boolean(account));
+  $('account-add').disabled = loggingIn;
+  $('account').popoverTargetElement = account ? $('account-menu') : null;
+  if (!account) $('account-menu').hidePopover();
+
+  $('account-list').replaceChildren(...accounts.list.map((item) => {
+    const current = item.id === accounts.activeId;
+    const choose = el('button', { className: 'account' },
+      playerHead(item.skin),
+      el('span', {}, el('strong', { textContent: item.name }), item.expired && el('small', { textContent: 'Zaloguj się ponownie' })),
+      current && icon('check'));
+    if (current) choose.setAttribute('aria-current', 'true');
+    choose.onclick = () => act(null, async () => {
+      $('account-menu').hidePopover();
+      if (!current) await api.selectAccount(item.id);
+      if (item.expired) await login();
+    });
+    const out = el('button', { className: 'icon', title: 'Wyloguj', ariaLabel: `Wyloguj ${item.name}` }, icon('log-out'));
+    out.onclick = () => act(out, () => api.logout(item.id));
+    return el('li', {}, choose, out);
+  }));
   renderPlay();
 }
+
+$('account').onclick = () => {
+  if (!active()) act(null, login);
+};
+$('account-add').onclick = () => {
+  $('account-menu').hidePopover();
+  act(null, login);
+};
 
 function renderUpdate({ phase, version, percent }) {
   $('update').hidden = phase === 'none';
@@ -137,8 +162,7 @@ function renderUpdate({ phase, version, percent }) {
 $('update-install').onclick = () => act($('update-install'), () => api.installUpdate());
 
 $('play').onclick = () => act(null, async () => {
-  if (!account) await login();
-  if (account) await api.play();
+  if (active() && !active().expired || await login()) await api.play();
 });
 
 // --- Mody ---
@@ -471,7 +495,7 @@ function showPage(name) {
 for (const button of document.querySelectorAll('nav [data-page]')) button.onclick = () => showPage(button.dataset.page);
 
 api.on('state', (next) => { state = next; renderPlay(); });
-api.on('account', (next) => { account = next; renderAccount(); });
+api.on('accounts', (next) => { accounts = next; renderAccount(); });
 api.on('update', renderUpdate);
 api.on('crash', ({ message, log }) => {
   $('crash-message').textContent = message;
@@ -482,7 +506,7 @@ api.on('crash', ({ message, log }) => {
 
 (async () => {
   info = await api.init();
-  ({ account, state } = info);
+  ({ accounts, state } = info);
   $('versions').textContent = `Minecraft ${info.mcVersion}`;
   $('about').textContent = `DayClient Launcher ${info.version}. Nieoficjalny produkt, niezwiązany z Mojang ani Microsoft.`;
   $('memory').max = info.maxMemory;

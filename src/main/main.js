@@ -6,6 +6,7 @@ const path = require('node:path');
 const download = require('./download');
 const game = require('./game');
 const auth = require('./auth');
+const { Accounts } = require('./accounts');
 const { ModManager, search, PAGE_SIZE } = require('./mods');
 const { startGame, logPath } = require('./runner');
 const { createUpdater, fileLogger } = require('./updater');
@@ -32,7 +33,7 @@ useGameDir(ROOT);
 
 const maxMemory = Math.max(2048, Math.floor(os.totalmem() / 1024 / 1024 / 512) * 512 - 1024);
 let window = null;
-let account = null;
+let accounts = new Accounts();
 const THEMES = ['auto', 'dawn', 'day', 'dusk', 'night'];
 let settings = { memoryMb: game.defaultMemoryMb(), hideOnLaunch: true, theme: 'auto', gameDir: ROOT };
 let state = { phase: 'idle' }; // idle | preparing | starting | running
@@ -68,7 +69,7 @@ async function loadState() {
   await relocate.recover({ journal: files.journal, current: settings.gameDir }).catch((e) => console.error('[przenoszenie]', e));
   useGameDir(settings.gameDir);
   try {
-    account = JSON.parse(safeStorage.decryptString(await fsp.readFile(files.account)));
+    accounts = new Accounts(JSON.parse(safeStorage.decryptString(await fsp.readFile(files.account))));
   } catch { /* brak konta */ }
   try {
     news.token = safeStorage.decryptString(await fsp.readFile(files.admin));
@@ -82,17 +83,14 @@ function applySettings(input) {
   if (THEMES.includes(input.theme)) settings.theme = input.theme;
 }
 
-async function setAccount(next) {
-  account = next;
-  if (!next) await fsp.rm(files.account, { force: true });
-  // Bez systemowego szyfrowania konto żyje tylko do zamknięcia launchera.
+async function saveAccounts() {
+  if (!accounts.list.length) await fsp.rm(files.account, { force: true });
+  // Bez systemowego szyfrowania konta żyją tylko do zamknięcia launchera.
   else if (safeStorage.isEncryptionAvailable()) {
-    await writeAtomic(files.account, safeStorage.encryptString(JSON.stringify(next)));
+    await writeAtomic(files.account, safeStorage.encryptString(JSON.stringify(accounts)));
   }
-  send('account', publicAccount());
+  send('accounts', accounts.toPublic());
 }
-
-const publicAccount = () => account && { id: account.id, name: account.name, skin: account.skin || null };
 
 /** Okno logowania Microsoft w osobnej, nietrwałej sesji. */
 function askForCode() {
@@ -132,32 +130,47 @@ function askForCode() {
 
 async function login() {
   const code = await askForCode();
-  if (code) await setAccount(await auth.loginWithCode(code));
-  return publicAccount();
+  if (code) {
+    accounts.add(await auth.loginWithCode(code));
+    await saveAccounts();
+  }
+  return Boolean(code);
 }
 
 /** Nick i skin mogły się zmienić od ostatniego razu. Bez internetu zostają stare. */
 async function refreshProfile() {
-  const before = account;
-  if (!before) return;
+  const before = accounts.active;
+  if (!before || before.expired) return;
   try {
     const fresh = await auth.freshAccount(before);
     const next = fresh === before ? await auth.withProfile(before) : fresh;
-    if (account === before) await setAccount(next);
+    if (accounts.update(before, next)) await saveAccounts();
   } catch (e) {
     console.error('[profil]', e);
   }
 }
 
-let profileRefresh = null;
-async function refreshAccount() {
-  await profileRefresh; // dwa odświeżenia tokenu naraz mogłyby się wykluczyć
-  if (!account) throw new Error('Najpierw zaloguj się kontem Microsoft.');
+// Odświeżenia idą po kolei, bo dwa naraz mogłyby unieważnić sobie tokeny.
+let profileRefresh = Promise.resolve();
+const queueProfileRefresh = () => { profileRefresh = profileRefresh.then(refreshProfile); };
+
+async function selectAccount(id) {
+  accounts.select(id);
+  await saveAccounts();
+  queueProfileRefresh();
+}
+
+/** Zwraca aktywne konto z ważnym tokenem. */
+async function freshActive() {
+  await profileRefresh;
+  const before = accounts.active;
+  if (!before) throw new Error('Najpierw zaloguj się kontem Microsoft.');
   try {
-    const fresh = await auth.freshAccount(account);
-    if (fresh !== account) await setAccount(fresh);
+    const fresh = await auth.freshAccount(before);
+    if (fresh !== before && accounts.update(before, fresh)) await saveAccounts();
+    return fresh;
   } catch (e) {
-    if (e.relogin) await setAccount(null);
+    if (e.relogin && accounts.update(before, { ...before, expired: true })) await saveAccounts();
     throw e;
   }
 }
@@ -233,7 +246,7 @@ async function play() {
   busyGuard();
   onProgress({ label: 'Sprawdzam konto', percent: null });
   try {
-    await refreshAccount();
+    const account = await freshActive();
     const install = await prepare(false);
     const command = game.buildCommand(install, {
       account, memoryMb: settings.memoryMb, launcherVersion: app.getVersion(),
@@ -291,10 +304,14 @@ const FOLDERS = { game: () => dirs.instance, mods: () => dirs.mods, logs: () => 
 
 const handlers = {
   init: async () => ({
-    version: app.getVersion(), mcVersion: game.MC_VERSION, account: publicAccount(), settings, state, update, maxMemory, pageSize: PAGE_SIZE, defaultGameDir: ROOT, platform: process.platform,
+    version: app.getVersion(), mcVersion: game.MC_VERSION, accounts: accounts.toPublic(), settings, state, update, maxMemory, pageSize: PAGE_SIZE, defaultGameDir: ROOT, platform: process.platform,
   }),
   login,
-  logout: () => setAccount(null),
+  logout: async (id) => {
+    accounts.remove(id);
+    await saveAccounts();
+  },
+  selectAccount,
   play,
   repair,
   saveSettings: async (input) => {
@@ -432,7 +449,7 @@ if (!app.requestSingleInstanceLock()) {
     session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
     await loadState();
     createWindow();
-    profileRefresh = refreshProfile();
+    queueProfileRefresh();
     startUpdater();
   });
   app.on('window-all-closed', () => app.quit());
