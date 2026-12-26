@@ -3,17 +3,34 @@
  * Aktualizacja launchera z najnowszego wydania na GitHubie. Nowa wersja pobiera się w tle
  * i instaluje sama, gdy launcher nic nie robi, a gra jest zamknięta.
  */
+const fs = require('node:fs');
 const fsp = require('node:fs/promises');
+const path = require('node:path');
+const { format } = require('node:util');
 
 const CHECK_EVERY_MS = 4 * 3600_000;
+const RETRY_MS = 60_000;
+const MAX_RETRIES = 5;
 const NOTICE_MS = 4000;
+
+/** Dziennik aktualizacji, żeby dało się sprawdzić, co poszło nie tak u gracza. */
+function fileLogger(file) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  try {
+    if (fs.statSync(file).size > 1024 * 1024) fs.rmSync(file);
+  } catch { /* nie ma jeszcze pliku */ }
+  const write = (level) => (...args) => {
+    fs.appendFile(file, `${new Date().toISOString()} ${level} ${format(...args)}\n`, () => {});
+  };
+  return { info: write('info'), warn: write('warn'), error: write('error') };
+}
 
 /**
  * isIdle(): czy można teraz zrestartować launcher.
  * attemptFile: wersja, którą już próbowano zainstalować. Bez tego nieudana instalacja
  * restartowałaby launcher w kółko.
  */
-function createUpdater({ autoUpdater, attemptFile, isIdle, onStatus, noticeMs = NOTICE_MS }) {
+function createUpdater({ autoUpdater, attemptFile, isIdle, onStatus, noticeMs = NOTICE_MS, retryMs = RETRY_MS }) {
   let ready = null; // pobrana wersja
   let automatic = false;
   let installing = false;
@@ -23,10 +40,17 @@ function createUpdater({ autoUpdater, attemptFile, isIdle, onStatus, noticeMs = 
   autoUpdater.autoInstallOnAppQuit = true;
   autoUpdater.disableDifferentialDownload = true;
 
-  const check = () => {
-    if (ready || downloading) return Promise.resolve();
-    // Brak internetu albo wydania to nie powód, żeby przeszkadzać w graniu.
-    return autoUpdater.checkForUpdates().catch((e) => console.error('[aktualizacja]', e.message));
+  /** Tuż po włączeniu komputera internet może jeszcze nie działać, więc nieudaną próbę ponawia. */
+  const check = async (retries = MAX_RETRIES) => {
+    if (ready || downloading) return;
+    try {
+      const result = await autoUpdater.checkForUpdates();
+      await result?.downloadPromise;
+    } catch (e) {
+      // Gracz nie widzi błędu: brak internetu to nie powód, żeby przeszkadzać w graniu.
+      console.error('[aktualizacja]', e.message);
+      if (retries > 0) setTimeout(() => check(retries - 1), retryMs).unref();
+    }
   };
 
   async function install() {
@@ -39,7 +63,8 @@ function createUpdater({ autoUpdater, attemptFile, isIdle, onStatus, noticeMs = 
       onStatus({ phase: 'ready', version: ready });
       return;
     }
-    await fsp.writeFile(attemptFile, ready).catch(() => {});
+    await fsp.mkdir(path.dirname(attemptFile), { recursive: true });
+    await fsp.writeFile(attemptFile, ready);
     autoUpdater.quitAndInstall(true, true);
   }
 
@@ -68,7 +93,7 @@ function createUpdater({ autoUpdater, attemptFile, isIdle, onStatus, noticeMs = 
   return {
     start() {
       check();
-      setInterval(check, CHECK_EVERY_MS).unref();
+      setInterval(() => check(), CHECK_EVERY_MS).unref();
     },
     install: () => {
       if (!isIdle()) throw new Error('Poczekaj, aż gra się zakończy albo skończy się pobieranie.');
@@ -78,4 +103,4 @@ function createUpdater({ autoUpdater, attemptFile, isIdle, onStatus, noticeMs = 
   };
 }
 
-module.exports = { createUpdater };
+module.exports = { createUpdater, fileLogger };

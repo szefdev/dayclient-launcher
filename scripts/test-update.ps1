@@ -15,8 +15,13 @@ $app = (Get-ChildItem "$env:LOCALAPPDATA/Programs" -Recurse -Filter 'DayClient L
 Write-Host "Zainstalowano: $($app.VersionInfo.ProductVersion)"
 Set-Content "$($app.DirectoryName)/resources/app-update.yml" "provider: generic`nurl: http://127.0.0.1:8123`nupdaterCacheDirName: dayclient-launcher-updater"
 
-$server = Start-Process python -ArgumentList '-m', 'http.server', '8123', '--bind', '127.0.0.1', '--directory', 'dist' -PassThru
+$server = Start-Process python -ArgumentList '-m', 'http.server', '8123', '--bind', '127.0.0.1', '--directory', 'dist' -PassThru -RedirectStandardError server.log
 try {
+  $response = $null
+  for ($i = 0; -not $response -and $i -lt 30; $i++) {
+    try { $response = Invoke-WebRequest http://127.0.0.1:8123/latest.yml } catch { Start-Sleep 1 }
+  }
+  if ($response.StatusCode -ne 200) { throw 'Testowy serwer aktualizacji nie działa' }
   Start-Process $app.FullName
   $deadline = (Get-Date).AddMinutes(4)
   do {
@@ -28,6 +33,13 @@ try {
   Write-Host "Po aktualizacji: $version, launcher działa: $([bool]$running)"
   if (-not $updated) { throw 'Launcher nie zaktualizował się sam' }
 } finally {
+  Write-Host '--- Dziennik aktualizacji'
+  Get-Content "$env:APPDATA/.dayclient/launcher-logs/update.log" -ErrorAction SilentlyContinue
+  Write-Host '--- Serwer'
+  Get-Content server.log -ErrorAction SilentlyContinue
+  Write-Host '--- Procesy i pliki'
+  Get-Process | Where-Object Name -Match 'DayClient|Setup|old-uninstaller' | Format-Table Id, Name, Path, StartTime | Out-String -Width 200 | Write-Host
+  Get-ChildItem "$($app.DirectoryName)/*.exe", "$env:LOCALAPPDATA/dayclient-launcher-updater" -Recurse -Depth 1 -ErrorAction SilentlyContinue | Format-Table LastWriteTime, Length, FullName | Out-String -Width 200 | Write-Host
   Get-Process 'DayClient Launcher' -ErrorAction SilentlyContinue | Stop-Process -Force
   Stop-Process $server -ErrorAction SilentlyContinue
 }

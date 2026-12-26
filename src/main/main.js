@@ -8,7 +8,7 @@ const game = require('./game');
 const auth = require('./auth');
 const { ModManager, search, PAGE_SIZE } = require('./mods');
 const { startGame, logPath } = require('./runner');
-const { createUpdater } = require('./updater');
+const { createUpdater, fileLogger } = require('./updater');
 
 const ICON = path.join(__dirname, '../renderer/icon.png');
 const ROOT = process.env.DAYCLIENT_ROOT || path.join(app.getPath('appData'), '.dayclient');
@@ -249,6 +249,7 @@ function friendly(e) {
 function startUpdater() {
   if (!app.isPackaged || process.platform !== 'win32') return;
   const { autoUpdater } = require('electron-updater');
+  autoUpdater.logger = fileLogger(path.join(dirs.logs, 'update.log'));
   updater = createUpdater({
     autoUpdater,
     attemptFile: path.join(ROOT, 'update-attempt'),
