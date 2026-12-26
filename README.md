@@ -15,6 +15,12 @@ Exe na próbę, bez wydania: **Actions → Zbuduj exe → Run workflow**.
 
 Podmień plik w `resources/mods/` (musi tam być dokładnie jeden `.jar`) i zrób nową wersję.
 
+## Mody
+
+Launcher przyjmuje mody z Modrinth i z plików `.jar`. Brakujące zależności dociąga sam z Modrinth.
+Plików, które nie są modami na Fabric 1.21.11, nie dodaje. Aktualizacja pomija mody, których nowa wersja
+kłóci się z innymi zainstalowanymi.
+
 ## Praca nad kodem
 
 ```
@@ -27,6 +33,7 @@ node scripts/smoke.js /tmp/test   # prawdziwy start gry w trybie demo
 
 - `src/main/game.js` pobiera grę i buduje komendę startową
 - `src/main/mods.js` obsługuje mody i Modrinth
+- `src/main/jar.js` czyta wymagania zapisane w pliku moda
 - `src/main/auth.js` obsługuje logowanie Microsoft
 - `build/logo.svg` to logo; po zmianie uruchom `python3 scripts/make-logo.py`
 

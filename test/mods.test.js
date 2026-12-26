@@ -56,7 +56,7 @@ test('instaluje zależności, przełącza i usuwa', async (t) => {
     a: version('a', { dependencies: [{ dependency_type: 'required', project_id: 'b' }, { dependency_type: 'optional', project_id: 'c' }] }),
     b: version('b'),
   });
-  assert.deepEqual(await mods.install('a'), ['A', 'B']);
+  assert.deepEqual(await mods.install('a'), { added: ['A', 'B'], warnings: [] });
   await mods.setEnabled('b.jar', false);
   assert.deepEqual((await fsp.readdir(modsDir)).sort(), ['a.jar', 'b.jar.disabled']);
   await mods.remove('b.jar');

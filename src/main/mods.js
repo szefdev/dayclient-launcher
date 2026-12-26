@@ -4,10 +4,12 @@ const fsp = require('node:fs/promises');
 const path = require('node:path');
 const { json, downloadFile, hashFile } = require('./download');
 const { MC_VERSION } = require('./game');
+const { readMeta, versionMatches } = require('./jar');
 
 const API = 'https://api.modrinth.com/v2';
 const FABRIC_API_ID = 'P7dR8mSH';
 const PAGE_SIZE = 20;
+const BUILTIN = new Set(['minecraft', 'java', 'fabricloader', 'mixinextras']);
 const SORTS = ['relevance', 'downloads', 'follows', 'newest', 'updated'];
 
 async function search({ query = '', offset = 0, sort = 'relevance' }) {
@@ -54,6 +56,8 @@ function safeJarName(name) {
   if (!/\.jar$/i.test(base) || base.startsWith('.')) throw new Error(`Nieprawidłowa nazwa pliku moda: ${name}`);
   return base;
 }
+
+class ConflictError extends Error {}
 
 class ModManager {
   constructor({ root, modsDir, bundledDir }) {
@@ -123,7 +127,7 @@ class ModManager {
         const manual = files.some((f) => f.enabled && /^fabric-api-/i.test(f.file));
         if (!manual) {
           onProgress({ label: 'Pobieram Fabric API', percent: null });
-          await this.installInto(index, FABRIC_API_ID);
+          await this.installInto(index, { projectId: FABRIC_API_ID });
         }
       } else if (!onDisk.enabled) {
         await this.rename(api.file, true);
@@ -132,17 +136,17 @@ class ModManager {
   }
 
   async list() {
-    const [index, files] = await Promise.all([this.readIndex(), this.files()]);
+    const [index, files] = await Promise.all([this.readIndex(), this.installedMetas()]);
     const byFile = new Map(Object.entries(index.mods).map(([id, m]) => [m.file, { id, ...m }]));
     return files
-      .map(({ file, enabled }) => {
+      .map(({ file, enabled, meta }) => {
         const m = byFile.get(file);
         const bundled = file === index.bundled;
         return {
           file, enabled,
           id: m?.id ?? null,
-          title: bundled ? 'DayClient' : m?.title ?? file,
-          version: bundled ? file.replace(/^dayclient-|\.jar$/gi, '') : m?.version ?? '',
+          title: bundled ? 'DayClient' : m?.title ?? meta?.name ?? file,
+          version: bundled ? file.replace(/^dayclient-|\.jar$/gi, '') : m?.version ?? meta?.version ?? '',
           icon: m?.icon ?? null,
           source: bundled ? 'bundled' : m ? 'modrinth' : 'manual',
           required: bundled || m?.id === FABRIC_API_ID,
@@ -152,97 +156,214 @@ class ModManager {
   }
 
   install(projectId) {
-    return this.locked(async () => this.installInto(await this.readIndex(), projectId));
-  }
-
-  /** Instaluje mod razem z wymaganymi zależnościami. Zwraca nazwy tego, co doszło. */
-  async installInto(index, projectId) {
-    const present = new Set((await this.files()).map((f) => f.file));
-    for (const [id, m] of Object.entries(index.mods)) if (!present.has(m.file)) delete index.mods[id];
-
-    const plan = new Map();
-    const collect = async (id, version) => {
-      if (plan.has(id)) return;
-      const chosen = version || (await latestVersion(id));
-      if (!chosen) {
-        const p = await json(`${API}/project/${encodeURIComponent(id)}`).catch(() => null);
-        throw new Error(`${p?.title || id} nie ma wersji na Fabric ${MC_VERSION}`);
-      }
-      if (plan.has(chosen.project_id)) return;
-      plan.set(chosen.project_id, chosen); // id mogło być skrótem (slug)
-      for (const dep of chosen.dependencies || []) {
-        if (dep.dependency_type !== 'required') continue;
-        let depId = dep.project_id;
-        let depVersion = null;
-        if (dep.version_id) {
-          const v = await json(`${API}/version/${encodeURIComponent(dep.version_id)}`).catch(() => null);
-          depId ||= v?.project_id;
-          if (v && pickVersion([v])) depVersion = v;
-        }
-        if (depId && !index.mods[depId]) await collect(depId, depId === FABRIC_API_ID ? null : depVersion);
-      }
-    };
-    await collect(projectId);
-
-    for (const [id, version] of plan) {
-      const clash = (version.dependencies || []).find(
-        (d) => d.dependency_type === 'incompatible' && !d.version_id && d.project_id && (index.mods[d.project_id] || plan.has(d.project_id)),
-      );
-      if (clash) {
-        const other = index.mods[clash.project_id]?.title || 'innym wybranym modem';
-        throw new Error(`Ten mod nie działa razem z: ${other}`);
-      }
-      if (!version.files.some((f) => f.hashes?.sha512)) throw new Error(`Brak sumy kontrolnej moda ${id}`);
-    }
-
-    const projects = await json(`${API}/projects?${new URLSearchParams({ ids: JSON.stringify([...plan.keys()]) })}`);
-    const added = [];
-    for (const [id, version] of plan) {
-      const file = version.files.find((f) => f.primary) || version.files[0];
-      if (new URL(file.url).protocol !== 'https:') throw new Error('Nieprawidłowy adres moda');
-      const name = safeJarName(file.filename);
-      const previous = index.mods[id];
-      const wasDisabled = previous && (await this.files()).some((f) => f.file === previous.file && !f.enabled);
-      await downloadFile(file.url, path.join(this.modsDir, name), { sha512: file.hashes.sha512 });
-      if (previous && previous.file !== name) await this.deleteFile(previous.file);
-      if (wasDisabled && id !== FABRIC_API_ID) await this.rename(name, false);
-      const project = projects.find((p) => p.id === id);
-      index.mods[id] = {
-        title: project?.title || name, icon: project?.icon_url || null,
-        file: name, version: version.version_number, versionId: version.id,
-      };
-      await this.writeIndex(index);
-      added.push(index.mods[id].title);
-    }
-    return added;
-  }
-
-  /** Aktualizuje mody z Modrinth, zwraca nazwy zaktualizowanych. */
-  updateAll() {
-    return this.locked(async () => {
-      const index = await this.readIndex();
-      const present = new Set((await this.files()).map((f) => f.file));
-      const updated = [];
-      for (const [id, mod] of Object.entries(index.mods)) {
-        if (!present.has(mod.file)) continue;
-        const latest = await latestVersion(id);
-        if (!latest || latest.id === mod.versionId) continue;
-        await this.installInto(index, id);
-        updated.push(mod.title);
-      }
-      return updated;
-    });
+    return this.locked(async () => this.installInto(await this.readIndex(), { projectId }));
   }
 
   addLocal(sourcePath) {
     return this.locked(async () => {
       const name = safeJarName(sourcePath);
-      const handle = await fsp.open(sourcePath);
-      const { buffer } = await handle.read(Buffer.alloc(4), 0, 4, 0).finally(() => handle.close());
-      if (buffer.toString('latin1', 0, 2) !== 'PK') throw new Error(`${name} nie jest plikiem moda`);
-      await fsp.mkdir(this.modsDir, { recursive: true });
-      await fsp.copyFile(sourcePath, path.join(this.modsDir, name));
-      return name;
+      const meta = await readMeta(sourcePath);
+      if (!meta) throw new Error(`${name} nie jest modem na Fabric`);
+      // Plik pobrany wcześniej z Modrinth rozpoznajemy po sumie, żeby znać jego zależności i móc go aktualizować.
+      const hash = await hashFile(sourcePath, 'sha512');
+      const found = await json(`${API}/version_file/${hash}?algorithm=sha512`).catch(() => null);
+      const version = found && pickVersion([found]);
+      return this.installInto(await this.readIndex(), { local: { path: sourcePath, name, meta, version } });
+    });
+  }
+
+  /** Mody na dysku razem z danymi z ich plików. */
+  async installedMetas() {
+    return Promise.all((await this.files()).map(async (f) => ({
+      ...f, meta: await readMeta(path.join(this.modsDir, f.enabled ? f.file : `${f.file}.disabled`)).catch(() => null),
+    })));
+  }
+
+  /**
+   * Instaluje mod i wszystko, czego wymaga. Pliki trafiają najpierw do folderu tymczasowego,
+   * więc gdy coś nie pasuje, zainstalowane mody zostają bez zmian.
+   */
+  async installInto(index, { projectId, local }) {
+    const staging = await fsp.mkdtemp(path.join(path.dirname(this.indexFile), 'staging-'));
+    try {
+      const installed = await this.installedMetas();
+      const present = new Set(installed.map((f) => f.file));
+      for (const [id, m] of Object.entries(index.mods)) if (!present.has(m.file)) delete index.mods[id];
+
+      const plan = new Map(); // id projektu (albo "local") -> { version, name, path, meta }
+      const enable = new Set();
+      const planned = (modId) => [...plan.values()].find((p) => p.meta?.provided.has(modId));
+      const existing = (modId) => installed.find((f) => f.meta?.provided.has(modId));
+
+      const collect = async (id, pinned) => {
+        if (plan.has(id)) return;
+        const version = pinned || (await latestVersion(id));
+        if (!version) {
+          const p = await json(`${API}/project/${encodeURIComponent(id)}`).catch(() => null);
+          throw new Error(`${p?.title || id} nie ma wersji na Fabric ${MC_VERSION}`);
+        }
+        const key = version.project_id; // id mogło być skrótem (slug)
+        if (plan.has(key)) return;
+        const file = version.files.find((f) => f.primary) || version.files[0];
+        if (new URL(file.url).protocol !== 'https:') throw new Error('Nieprawidłowy adres moda');
+        if (!file.hashes?.sha512) throw new Error(`Brak sumy kontrolnej moda ${file.filename}`);
+        const name = safeJarName(file.filename);
+        const target = path.join(staging, name);
+        await downloadFile(file.url, target, { sha512: file.hashes.sha512 });
+        const item = { version, name, path: target, meta: await readMeta(target) };
+        plan.set(key, item);
+        await modrinthDependencies(item);
+        await metaDependencies(item);
+      };
+
+      // Zależności podane przez autora na Modrinth.
+      const modrinthDependencies = async ({ version, meta }) => {
+        for (const dep of version.dependencies || []) {
+          if (dep.dependency_type !== 'required') continue;
+          let depId = dep.project_id;
+          let pinned = null;
+          if (dep.version_id) {
+            const v = await json(`${API}/version/${encodeURIComponent(dep.version_id)}`).catch(() => null);
+            depId ||= v?.project_id;
+            if (v && pickVersion([v])) pinned = v;
+          }
+          if (!depId || plan.has(depId)) continue;
+          const have = index.mods[depId] && installed.find((f) => f.file === index.mods[depId].file);
+          if (have) {
+            const fits = Object.entries(meta?.depends || {}).every(
+              ([modId, range]) => !have.meta?.provided.has(modId) || versionMatches(have.meta.provided.get(modId), range),
+            );
+            if (fits) {
+              if (!have.enabled) enable.add(have.file);
+              continue;
+            }
+          }
+          await collect(depId, depId === FABRIC_API_ID ? null : pinned);
+        }
+      };
+
+      // Zależności zapisane w samym pliku. Działa też dla plików dodanych ręcznie.
+      const metaDependencies = async ({ meta }) => {
+        for (const [modId, range] of Object.entries(meta?.depends || {})) {
+          if (BUILTIN.has(modId) || planned(modId)) continue;
+          const have = existing(modId);
+          if (have && versionMatches(have.meta.provided.get(modId), range)) {
+            if (!have.enabled) enable.add(have.file);
+            continue;
+          }
+          // Biblioteka zwykle ma na Modrinth adres równy swojemu id; moduły Fabric API są w Fabric API.
+          const id = /^fabric(-api$|-.+-v\d+$|$)/.test(modId) ? FABRIC_API_ID : modId;
+          const candidate = await latestVersion(id).catch((e) => { if (e.status === 404) return null; throw e; });
+          if (!candidate || plan.has(candidate.project_id)) continue;
+          await collect(id, candidate);
+          const got = plan.get(candidate.project_id);
+          if (!got.meta?.provided.has(modId)) plan.delete(candidate.project_id); // inny mod o tej samej nazwie
+        }
+      };
+
+      if (local) {
+        plan.set(local.version?.project_id || 'local', local);
+        if (local.version) await modrinthDependencies(local);
+        await metaDependencies(local);
+      } else {
+        await collect(projectId);
+      }
+
+      const warnings = this.verify(index, installed, plan, enable);
+      const projectIds = [...plan.keys()].filter((id) => id !== 'local');
+      const projects = projectIds.length
+        ? await json(`${API}/projects?${new URLSearchParams({ ids: JSON.stringify(projectIds) })}`)
+        : [];
+
+      const added = [];
+      for (const [id, item] of plan) {
+        const old = installed.filter((f) => f.file === item.name || f.file === index.mods[id]?.file || (item.meta && f.meta?.id === item.meta.id));
+        const stayDisabled = old.length > 0 && old.every((f) => !f.enabled) && id === [...plan.keys()][0] && !local;
+        for (const f of old) {
+          await this.deleteFile(f.file);
+          for (const [key, m] of Object.entries(index.mods)) if (m.file === f.file) delete index.mods[key];
+        }
+        await fsp.copyFile(item.path, path.join(this.modsDir, item.name));
+        if (stayDisabled && id !== FABRIC_API_ID) await this.rename(item.name, false);
+        const project = projects.find((p) => p.id === id);
+        const title = project?.title || item.meta?.name || item.name;
+        if (id !== 'local') {
+          index.mods[id] = {
+            title, icon: project?.icon_url || null, file: item.name,
+            version: item.version.version_number, versionId: item.version.id,
+          };
+        }
+        await this.writeIndex(index);
+        added.push(title);
+      }
+      for (const file of enable) await this.rename(file, true);
+      return { added, warnings };
+    } finally {
+      await fsp.rm(staging, { recursive: true, force: true });
+    }
+  }
+
+  /** Rzuca błąd, gdy gra nie ruszyłaby z nowymi modami. Zwraca ostrzeżenia o brakach. */
+  verify(index, installed, plan, enable) {
+    const replaced = (f) => [...plan].some(([id, p]) => f.file === p.name || f.file === index.mods[id]?.file || (p.meta && f.meta?.id === p.meta.id));
+    for (const p of plan.values()) {
+      if (index.bundled && p.meta && installed.some((f) => f.file === index.bundled && f.meta?.id === p.meta.id)) {
+        throw new Error('DayClient jest już w launcherze');
+      }
+    }
+    const news = [...plan.values()].filter((p) => p.meta).map((p) => p.meta);
+    const kept = installed.filter((f) => f.meta && (f.enabled || enable.has(f.file)) && !replaced(f)).map((f) => f.meta);
+    const all = [...news, ...kept];
+    const isNew = new Set(news);
+    const warnings = [];
+    for (const mod of all) {
+      for (const [modId, range] of Object.entries(mod.depends)) {
+        const text = [].concat(range).join(' lub ');
+        if (modId === 'minecraft') {
+          if (isNew.has(mod) && !versionMatches(MC_VERSION, range)) {
+            throw new ConflictError(`${mod.name} jest na Minecrafta ${text}, a DayClient działa na ${MC_VERSION}`);
+          }
+          continue;
+        }
+        if (BUILTIN.has(modId)) continue;
+        const provider = all.find((m) => m.provided.has(modId));
+        if (!provider) {
+          if (isNew.has(mod)) warnings.push(`${mod.name} wymaga moda ${modId}, którego nie udało się znaleźć. Dodaj go ręcznie.`);
+        } else if ((isNew.has(mod) || isNew.has(provider)) && !versionMatches(provider.provided.get(modId), range)) {
+          throw new ConflictError(`${mod.name} wymaga ${provider.name} w wersji ${text}, a dostępna jest ${provider.provided.get(modId)}`);
+        }
+      }
+      for (const [modId, range] of Object.entries(mod.breaks)) {
+        const other = all.find((m) => m !== mod && m.provided.has(modId));
+        if (other && (isNew.has(mod) || isNew.has(other)) && versionMatches(other.provided.get(modId), range)) {
+          throw new ConflictError(`${mod.name} nie działa razem z ${other.name}`);
+        }
+      }
+    }
+    return warnings;
+  }
+
+  /** Aktualizuje mody z Modrinth. `held` to te, których nowa wersja kłóci się z innymi modami. */
+  updateAll() {
+    return this.locked(async () => {
+      const index = await this.readIndex();
+      const present = new Set((await this.files()).map((f) => f.file));
+      const updated = [];
+      const held = [];
+      for (const id of Object.keys(index.mods)) {
+        const mod = index.mods[id];
+        if (!mod || !present.has(mod.file)) continue;
+        const latest = await latestVersion(id);
+        if (!latest || latest.id === mod.versionId) continue;
+        try {
+          await this.installInto(index, { projectId: id });
+          updated.push(mod.title);
+        } catch (e) {
+          if (!(e instanceof ConflictError)) throw e;
+          held.push(mod.title);
+        }
+      }
+      return { updated, held };
     });
   }
 
