@@ -31,6 +31,13 @@ try {
     $updated = $version -like "$new*" -and $running
   } until ($updated -or (Get-Date) -gt $deadline)
   Write-Host "Po aktualizacji: $version, launcher działa: $([bool]$running)"
+  # Zrzut ekranu, żeby zobaczyć launcher na prawdziwym Windowsie.
+  Start-Sleep 5
+  Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+  $area = [System.Windows.Forms.SystemInformation]::VirtualScreen
+  $shot = New-Object System.Drawing.Bitmap $area.Width, $area.Height
+  [System.Drawing.Graphics]::FromImage($shot).CopyFromScreen($area.Location, [System.Drawing.Point]::Empty, $area.Size)
+  $shot.Save("$PWD/screenshot.png")
   if (-not $updated) { throw 'Launcher nie zaktualizował się sam' }
 } finally {
   Write-Host '--- Dziennik aktualizacji'

@@ -9,20 +9,30 @@ const auth = require('./auth');
 const { ModManager, search, PAGE_SIZE } = require('./mods');
 const { startGame, logPath } = require('./runner');
 const { createUpdater, fileLogger } = require('./updater');
+const relocate = require('./relocate');
 
 const ICON = path.join(__dirname, '../renderer/icon.png');
 const ROOT = process.env.DAYCLIENT_ROOT || path.join(app.getPath('appData'), '.dayclient');
 const BUNDLED_MODS = app.isPackaged
   ? path.join(process.resourcesPath, 'mods')
   : path.join(__dirname, '../../resources/mods');
-const dirs = game.layout(ROOT);
-const files = { settings: path.join(ROOT, 'settings.json'), account: path.join(ROOT, 'account.bin') };
-const mods = new ModManager({ root: ROOT, modsDir: dirs.mods, bundledDir: BUNDLED_MODS });
+// Ustawienia, konto i logi są zawsze w ROOT. Pliki gry gracz może trzymać gdzie indziej.
+const files = {
+  settings: path.join(ROOT, 'settings.json'), account: path.join(ROOT, 'account.bin'), journal: path.join(ROOT, 'move.json'),
+};
+let dirs;
+let mods;
+function useGameDir(root) {
+  dirs = { ...game.layout(root), logs: path.join(ROOT, 'launcher-logs') };
+  mods = new ModManager({ root, modsDir: dirs.mods, bundledDir: BUNDLED_MODS });
+}
+useGameDir(ROOT);
 
 const maxMemory = Math.max(2048, Math.floor(os.totalmem() / 1024 / 1024 / 512) * 512 - 1024);
 let window = null;
 let account = null;
-let settings = { memoryMb: game.defaultMemoryMb(), hideOnLaunch: true };
+const THEMES = ['auto', 'dawn', 'day', 'dusk', 'night'];
+let settings = { memoryMb: game.defaultMemoryMb(), hideOnLaunch: true, theme: 'auto', gameDir: ROOT };
 let state = { phase: 'idle' }; // idle | preparing | starting | running
 let working = 0; // trwające polecenia z okna, np. logowanie albo instalacja moda
 let updater = null;
@@ -46,8 +56,12 @@ async function writeAtomic(file, data) {
 
 async function loadState() {
   try {
-    applySettings(JSON.parse(await fsp.readFile(files.settings, 'utf8')));
+    const saved = JSON.parse(await fsp.readFile(files.settings, 'utf8'));
+    applySettings(saved);
+    if (typeof saved.gameDir === 'string' && path.isAbsolute(saved.gameDir)) settings.gameDir = saved.gameDir;
   } catch { /* pierwsze uruchomienie */ }
+  await relocate.recover({ journal: files.journal, current: settings.gameDir }).catch((e) => console.error('[przenoszenie]', e));
+  useGameDir(settings.gameDir);
   try {
     account = JSON.parse(safeStorage.decryptString(await fsp.readFile(files.account)));
   } catch { /* brak konta */ }
@@ -57,6 +71,7 @@ function applySettings(input) {
   const memory = Math.round(Number(input.memoryMb) / 512) * 512;
   if (Number.isFinite(memory)) settings.memoryMb = Math.max(2048, Math.min(maxMemory, memory));
   if (typeof input.hideOnLaunch === 'boolean') settings.hideOnLaunch = input.hideOnLaunch;
+  if (THEMES.includes(input.theme)) settings.theme = input.theme;
 }
 
 async function setAccount(next) {
@@ -69,7 +84,7 @@ async function setAccount(next) {
   send('account', publicAccount());
 }
 
-const publicAccount = () => account && { id: account.id, name: account.name };
+const publicAccount = () => account && { id: account.id, name: account.name, skin: account.skin || null };
 
 /** Okno logowania Microsoft w osobnej, nietrwałej sesji. */
 function askForCode() {
@@ -129,8 +144,64 @@ function busyGuard() {
   if (state.phase !== 'idle') throw new Error('Poczekaj, aż gra się zakończy albo skończy się pobieranie.');
 }
 
+/** Np. odłączony dysk. Bez tego mody i światy wyglądałyby na skasowane. */
+async function assertGameDir() {
+  try {
+    await fsp.mkdir(settings.gameDir, { recursive: true });
+  } catch {
+    throw new Error(`Folder gry jest niedostępny: ${settings.gameDir}. Podłącz dysk albo zmień folder w ustawieniach.`);
+  }
+}
+
+async function chooseGameDir() {
+  const picked = await dialog.showOpenDialog(window, {
+    title: 'Wybierz folder na pliki gry', properties: ['openDirectory', 'createDirectory'], defaultPath: settings.gameDir,
+  });
+  return picked.canceled || !picked.filePaths.length ? null : checkGameDir(await relocate.resolveTarget(picked.filePaths[0]));
+}
+
+async function checkGameDir(target) {
+  const forbidden = app.isPackaged ? [path.dirname(app.getPath('exe'))] : [];
+  return { path: target, ...(await relocate.inspect(target, { current: settings.gameDir, forbidden })) };
+}
+
+/** move: przenieś obecne pliki. Inaczej launcher używa tego, co jest w nowym folderze, a stare zostają. */
+async function changeGameDir(target, move) {
+  busyGuard();
+  if (typeof target !== 'string' || !path.isAbsolute(target)) throw new Error('Nieprawidłowy folder');
+  setState({ phase: 'preparing', label: 'Przenoszę pliki gry', percent: null });
+  try {
+    const { hasGame } = await checkGameDir(target);
+    if (move && hasGame) throw new Error('W tym folderze są już pliki gry. Wybierz pusty folder albo użyj tych plików.');
+    await relocate.assertWritable(target);
+    const commit = async () => {
+      const next = { ...settings, gameDir: target };
+      await writeAtomic(files.settings, JSON.stringify(next, null, 2));
+      settings = next;
+      useGameDir(target);
+    };
+    let last = 0;
+    if (move) {
+      await relocate.moveGame({
+        from: settings.gameDir, to: target, journal: files.journal, commit,
+        onProgress: (percent) => {
+          if (Date.now() - last < 100) return;
+          last = Date.now();
+          onProgress({ label: 'Przenoszę pliki gry', percent });
+        },
+      });
+    } else {
+      await commit();
+    }
+    return settings;
+  } finally {
+    setState({ phase: 'idle' });
+  }
+}
+
 async function prepare(deep) {
-  const install = await game.installGame(ROOT, { onProgress, deep });
+  await assertGameDir();
+  const install = await game.installGame(settings.gameDir, { onProgress, deep });
   await mods.ensureRequired(onProgress);
   return install;
 }
@@ -175,11 +246,11 @@ async function repair() {
 /** Zmiana plików modów w trakcie gry kończy się błędem, bo Windows blokuje otwarte pliki. */
 const whenIdle = (fn) => async (...args) => { busyGuard(); return fn(...args); };
 
-const FOLDERS = { game: dirs.instance, mods: dirs.mods, logs: dirs.logs };
+const FOLDERS = { game: () => dirs.instance, mods: () => dirs.mods, logs: () => dirs.logs };
 
 const handlers = {
   init: async () => ({
-    version: app.getVersion(), mcVersion: game.MC_VERSION, account: publicAccount(), settings, state, update, maxMemory, pageSize: PAGE_SIZE,
+    version: app.getVersion(), mcVersion: game.MC_VERSION, account: publicAccount(), settings, state, update, maxMemory, pageSize: PAGE_SIZE, defaultGameDir: ROOT, platform: process.platform,
   }),
   login,
   logout: () => setAccount(null),
@@ -191,12 +262,15 @@ const handlers = {
     return settings;
   },
   openFolder: async (name) => {
-    const folder = Object.hasOwn(FOLDERS, name) ? FOLDERS[name] : null;
+    const folder = Object.hasOwn(FOLDERS, name) ? FOLDERS[name]() : null;
     if (!folder) throw new Error('Nieznany folder');
     await fsp.mkdir(folder, { recursive: true });
     await shell.openPath(folder);
   },
-  modsList: () => mods.list(),
+  chooseGameDir: whenIdle(chooseGameDir),
+  checkDefaultGameDir: whenIdle(() => checkGameDir(ROOT)),
+  changeGameDir,
+  modsList: async () => { await assertGameDir(); return mods.list(); },
   modsSearch: (query) => search(query || {}),
   modsInstall: whenIdle((id) => mods.install(String(id))),
   modsUpdate: whenIdle(() => mods.updateAll()),
@@ -264,8 +338,9 @@ function startUpdater() {
 
 function createWindow() {
   window = new BrowserWindow({
-    width: 1040, height: 680, minWidth: 820, minHeight: 560, title: 'DayClient Launcher', icon: ICON,
-    backgroundColor: '#151925', autoHideMenuBar: true,
+    width: 1160, height: 740, minWidth: 900, minHeight: 600, title: 'DayClient Launcher', icon: ICON,
+    backgroundColor: '#12141f', autoHideMenuBar: true,
+    titleBarStyle: 'hidden', titleBarOverlay: { color: '#00000000', symbolColor: '#ffffff', height: 44 },
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'), sandbox: true, contextIsolation: true, nodeIntegration: false,
     },

@@ -9,7 +9,7 @@ Do gry potrzebne jest konto Microsoft z kupionym Minecraftem Java.
 2. W **Choose a tag** wpisz nowy numer, np. `v1.0.1`, i wybierz **Create new tag**.
 3. Kliknij **Publish release**. Po kilku minutach w wydaniu pojawi się `DayClient-Launcher-Setup-1.0.1.exe`.
 
-Launchery graczy (od wersji 1.2.0) same wykryją nowe wydanie, pobiorą je i uruchomią się ponownie. Warunki:
+Launchery graczy (od wydania z automatyczną aktualizacją) same wykryją nowe wydanie, pobiorą je i uruchomią się ponownie. Warunki:
 repozytorium jest publiczne, numer jest wyższy od poprzedniego, a wydanie nie jest oznaczone jako „pre-release”.
 Nie usuwaj z wydania pliku `latest.yml`, bo z niego launcher odczytuje numer wersji.
 
@@ -38,10 +38,13 @@ node scripts/smoke.js /tmp/test   # prawdziwy start gry w trybie demo
 - `src/main/game.js` pobiera grę i buduje komendę startową
 - `src/main/mods.js` obsługuje mody i Modrinth
 - `src/main/jar.js` czyta wymagania zapisane w pliku moda
+- `src/main/relocate.js` przenosi pliki gry do innego folderu
+- `src/renderer/scene.js` rysuje tło z porą dnia
 - `src/main/auth.js` obsługuje logowanie Microsoft
 - `build/logo.svg` to logo; po zmianie uruchom `python3 scripts/make-logo.py`
 
-Pliki gry są w `%APPDATA%\.dayclient`.
+Pliki gry są w `%APPDATA%\.dayclient`, chyba że gracz zmieni folder w ustawieniach. Ustawienia, konto i logi
+zawsze zostają w `%APPDATA%\.dayclient`.
 
 ## Logowanie
 

@@ -17,6 +17,14 @@ function el(tag, props = {}, ...children) {
   return node;
 }
 
+function icon(name) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+  use.setAttribute('href', `#i-${name}`);
+  svg.append(use);
+  return svg;
+}
+
 let toastTimer;
 function toast(text, error = false) {
   $('toast').textContent = text;
@@ -53,20 +61,21 @@ function modIcon(src) {
 // --- Graj ---
 function renderPlay() {
   const button = $('play');
-  const idle = state.phase === 'idle';
+  const { phase, label, percent } = state;
+  const idle = phase === 'idle';
+  const known = phase === 'preparing' && percent != null;
   button.disabled = !idle || loggingIn;
-  button.textContent = {
+  button.classList.toggle('wait', (phase === 'preparing' && !known) || phase === 'starting');
+  $('play-fill').style.width = known ? `${percent}%` : '';
+  $('play-label').textContent = {
     idle: loggingIn ? 'Logowanie…' : account ? 'Graj' : 'Zaloguj się i graj',
-    preparing: 'Przygotowuję…', starting: 'Uruchamiam Minecrafta…', running: 'Minecraft działa',
-  }[state.phase];
-  $('progress').hidden = state.phase !== 'preparing' && state.phase !== 'starting';
-  const waiting = state.percent == null;
-  document.querySelector('.bar').classList.toggle('wait', waiting);
-  $('bar-fill').style.width = waiting ? '' : `${state.percent}%`;
-  $('progress-label').textContent = state.phase === 'starting'
-    ? 'Okno gry pojawi się za chwilę'
-    : `${state.label || ''}${waiting ? '' : ` (${Math.floor(state.percent)}%)`}`;
-  $('repair').disabled = !idle;
+    preparing: known ? `${Math.floor(percent)}%` : 'Chwila…', starting: 'Uruchamiam…', running: 'Miłej gry!',
+  }[phase];
+  $('progress-label').textContent = {
+    preparing: label || '', starting: 'Okno Minecrafta zaraz się pojawi', running: 'Minecraft działa',
+  }[phase] || '';
+  for (const id of ['repair', 'dir-change', 'dir-default']) $(id).disabled = !idle;
+  Scene.pause(phase === 'running');
 }
 
 async function login() {
@@ -80,12 +89,25 @@ async function login() {
   }
 }
 
+/** Głowa gracza wycięta z jego skina: twarz i nakładka z włosami lub czapką. */
+function playerHead(skin) {
+  const canvas = el('canvas', { width: 8, height: 8 });
+  const g = canvas.getContext('2d');
+  const image = new Image();
+  image.onload = () => {
+    g.drawImage(image, 8, 8, 8, 8, 0, 0, 8, 8);
+    g.drawImage(image, 40, 8, 8, 8, 0, 0, 8, 8);
+  };
+  image.src = skin;
+  return canvas;
+}
+
 function renderAccount() {
   const box = $('account');
   if (account) {
-    const out = el('button', { textContent: 'Wyloguj' });
+    const out = el('button', { className: 'icon', title: 'Wyloguj', ariaLabel: 'Wyloguj' }, icon('log-out'));
     out.onclick = () => act(out, () => api.logout());
-    box.replaceChildren(el('strong', { textContent: account.name }), out);
+    box.replaceChildren(...[account.skin && playerHead(account.skin), el('strong', { textContent: account.name }), out].filter(Boolean));
   } else {
     const button = el('button', { textContent: 'Zaloguj się', disabled: loggingIn });
     button.onclick = () => act(null, login);
@@ -121,11 +143,17 @@ function renderInstalled() {
   const rows = installed.map((mod) => {
     const actions = el('div', { className: 'actions' });
     if (mod.required) {
-      actions.append(el('span', { className: 'muted', textContent: 'Wymagany' }));
+      actions.append(el('span', { className: 'required', textContent: 'Wymagany' }));
     } else {
-      const toggle = el('button', { textContent: mod.enabled ? 'Wyłącz' : 'Włącz' });
-      toggle.onclick = () => act(toggle, async () => { await api.modsToggle(mod.file, !mod.enabled); await refreshMods(); });
-      const remove = el('button', { textContent: 'Usuń' });
+      const toggle = el('input', { type: 'checkbox', className: 'switch', checked: mod.enabled, ariaLabel: `Włącz ${mod.title}` });
+      toggle.onchange = () => act(toggle, async () => {
+        try {
+          await api.modsToggle(mod.file, toggle.checked);
+        } finally {
+          await refreshMods();
+        }
+      });
+      const remove = el('button', { className: 'icon', title: 'Usuń', ariaLabel: `Usuń ${mod.title}` }, icon('trash-2'));
       remove.onclick = () => act(remove, async () => { await api.modsRemove(mod.file); await refreshMods(); toast(`Usunięto: ${mod.title}`); });
       actions.append(toggle, remove);
     }
@@ -136,6 +164,7 @@ function renderInstalled() {
       actions);
   });
   if (!rows.length) rows.push(el('li', { className: 'empty', textContent: 'DayClient i Fabric API dodadzą się same przy pierwszym uruchomieniu gry.' }));
+  $('mods-count').textContent = installed.length || '';
   $('installed').replaceChildren(...rows);
 }
 
@@ -156,15 +185,15 @@ function renderResults(message) {
         await refreshMods();
       }
     });
-    const page = el('button', { textContent: 'Opis' });
+    const page = el('button', { textContent: 'Opis', title: 'Otwórz na modrinth.com' });
     page.onclick = () => act(null, () => api.openModPage(hit.slug));
     return el('li', {},
       modIcon(hit.icon),
       el('div', { className: 'info' },
         el('b', { textContent: hit.title }),
-        el('p', { textContent: hit.description }),
-        el('p', { textContent: `${hit.author}, ${hit.downloads.toLocaleString('pl-PL')} pobrań` })),
-      el('div', { className: 'actions' }, page, add));
+        el('p', { className: 'description', textContent: hit.description }),
+        el('p', { className: 'meta', textContent: `${hit.author}, ${hit.downloads.toLocaleString('pl-PL')} pobrań` })),
+      el('div', { className: 'actions' }, add, page));
   });
   if (!rows.length) rows.push(el('li', { className: 'empty', textContent: message ?? 'Brak wyników dla tej wersji Minecrafta.' }));
   $('results').replaceChildren(...rows);
@@ -223,11 +252,41 @@ for (const tab of document.querySelectorAll('[data-tab]')) {
 
 // --- Ustawienia ---
 const showMemory = () => { $('memory-value').textContent = `${(Number($('memory').value) / 1024).toLocaleString('pl-PL')} GB`; };
-const save = () => act(null, () => api.saveSettings({ memoryMb: Number($('memory').value), hideOnLaunch: $('hide').checked }));
+const save = () => act(null, () => api.saveSettings({ memoryMb: Number($('memory').value), hideOnLaunch: $('hide').checked, theme: document.querySelector('[name=theme]:checked').value }));
 $('memory').oninput = showMemory;
 $('memory').onchange = save;
 $('hide').onchange = save;
-$('open-game').onclick = () => act(null, () => api.openFolder('game'));
+for (const radio of document.querySelectorAll('[name=theme]')) radio.onchange = () => { Scene.setTheme(radio.value); save(); };
+
+function renderGameDir(gameDir) {
+  $('game-dir').textContent = gameDir;
+  $('dir-default').hidden = gameDir === info.defaultGameDir;
+}
+
+/** Pyta, co zrobić z obecnymi plikami, i zmienia folder gry. */
+async function changeGameDir(target) {
+  if (!target) return;
+  $('move-title').textContent = target.hasGame ? 'Tu są już pliki gry' : 'Przenieść grę do tego folderu?';
+  $('move-text').textContent = target.hasGame
+    ? 'Launcher użyje światów i modów z tego folderu. Obecne pliki zostaną tam, gdzie są, i możesz do nich wrócić.'
+    : 'Przeniesienie zabiera ze sobą światy, mody i ustawienia gry. Bez przenoszenia zaczniesz od czystej gry, a obecne pliki zostaną na miejscu.';
+  $('move-path').textContent = target.path;
+  $('move-go').hidden = target.hasGame;
+  $('move-switch').textContent = target.hasGame ? 'Użyj tych plików' : 'Zacznij od zera';
+  $('move-switch').className = target.hasGame ? 'primary' : '';
+  const dialog = $('move');
+  dialog.returnValue = '';
+  dialog.showModal();
+  const answer = await new Promise((resolve) => { dialog.onclose = () => resolve(dialog.returnValue); });
+  if (!answer) return;
+  if (answer === 'move') showPage('play');
+  const settings = await api.changeGameDir(target.path, answer === 'move');
+  renderGameDir(settings.gameDir);
+  toast(answer === 'move' ? 'Pliki gry są już w nowym folderze' : 'Zmieniono folder gry');
+}
+$('dir-change').onclick = () => act(null, async () => changeGameDir(await api.chooseGameDir()));
+$('dir-default').onclick = () => act(null, async () => changeGameDir(await api.checkDefaultGameDir()));
+$('dir-open').onclick = () => act(null, () => api.openFolder('game'));
 $('open-logs').onclick = () => act(null, () => api.openFolder('logs'));
 $('crash-folder').onclick = () => act(null, () => api.openFolder('logs'));
 $('repair').onclick = () => {
@@ -237,15 +296,16 @@ $('repair').onclick = () => {
 
 // --- Nawigacja i start ---
 function showPage(name) {
-  for (const button of document.querySelectorAll('[data-page]')) {
+  for (const button of document.querySelectorAll('nav [data-page]')) {
     const current = button.dataset.page === name;
     if (current) button.setAttribute('aria-current', 'page');
     else button.removeAttribute('aria-current');
     $(`page-${button.dataset.page}`).hidden = !current;
   }
+  document.body.dataset.page = name;
   if (name === 'mods') act(null, refreshMods);
 }
-for (const button of document.querySelectorAll('[data-page]')) button.onclick = () => showPage(button.dataset.page);
+for (const button of document.querySelectorAll('nav [data-page]')) button.onclick = () => showPage(button.dataset.page);
 
 api.on('state', (next) => { state = next; renderPlay(); });
 api.on('account', (next) => { account = next; renderAccount(); });
@@ -260,11 +320,14 @@ api.on('crash', ({ message, log }) => {
 (async () => {
   info = await api.init();
   ({ account, state } = info);
-  $('versions').textContent = `Minecraft ${info.mcVersion} z Fabric`;
+  $('versions').textContent = `Minecraft ${info.mcVersion}`;
   $('about').textContent = `DayClient Launcher ${info.version}. Nieoficjalny produkt, niezwiązany z Mojang ani Microsoft.`;
   $('memory').max = info.maxMemory;
   $('memory').value = info.settings.memoryMb;
   $('hide').checked = info.settings.hideOnLaunch;
+  document.querySelector(`[name=theme][value=${info.settings.theme}]`).checked = true;
+  Scene.setTheme(info.settings.theme);
+  renderGameDir(info.settings.gameDir);
   showMemory();
   renderAccount();
   renderUpdate(info.update);

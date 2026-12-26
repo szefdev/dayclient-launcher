@@ -22,6 +22,7 @@ async function tail(file, bytes = 12_000) {
 }
 
 function startGame({ command, args, cwd }, logFile, { onReady = () => {}, onExit = () => {} } = {}) {
+  fs.mkdirSync(path.dirname(logFile), { recursive: true });
   const fd = fs.openSync(logFile, 'w');
   const env = { ...process.env };
   delete env.ELECTRON_RUN_AS_NODE;

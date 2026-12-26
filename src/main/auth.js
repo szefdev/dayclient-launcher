@@ -100,10 +100,17 @@ async function minecraftAccount(ms) {
   return {
     id: profile.data.id,
     name: profile.data.name,
+    skin: skinUrl(profile.data),
     accessToken: mc.data.access_token,
     expiresAt: Date.now() + mc.data.expires_in * 1000,
     refreshToken: ms.refresh_token,
   };
+}
+
+/** Adres skina gracza, tylko z serwera Mojang. */
+function skinUrl(profile) {
+  const url = profile.skins?.find((s) => s.state === 'ACTIVE')?.url?.replace(/^http:/, 'https:');
+  return url?.startsWith('https://textures.minecraft.net/') ? url : null;
 }
 
 const loginWithCode = async (code) =>
