@@ -385,10 +385,11 @@ document.querySelector('[data-tab=browse]').addEventListener('click', () => { if
 
 // --- Ustawienia ---
 const showMemory = () => { $('memory-value').textContent = `${(Number($('memory').value) / 1024).toLocaleString('pl-PL')} GB`; };
-const save = () => act(null, () => api.saveSettings({ memoryMb: Number($('memory').value), hideOnLaunch: $('hide').checked, theme: document.querySelector('[name=theme]:checked').value }));
+const save = () => act(null, () => api.saveSettings({ memoryMb: Number($('memory').value), hideOnLaunch: $('hide').checked, discord: $('discord').checked, theme: document.querySelector('[name=theme]:checked').value }));
 $('memory').oninput = showMemory;
 $('memory').onchange = save;
 $('hide').onchange = save;
+$('discord').onchange = save;
 for (const radio of document.querySelectorAll('[name=theme]')) radio.onchange = () => { Scene.setTheme(radio.value); save(); };
 
 function renderGameDir(gameDir) {
@@ -617,6 +618,8 @@ api.on('crash', ({ message, log }) => {
   $('memory').max = info.maxMemory;
   $('memory').value = info.settings.memoryMb;
   $('hide').checked = info.settings.hideOnLaunch;
+  $('discord').checked = info.settings.discord;
+  $('discord-setting').hidden = !info.discord;
   document.querySelector(`[name=theme][value=${info.settings.theme}]`).checked = true;
   Scene.setTheme(info.settings.theme);
   renderGameDir(info.settings.gameDir);
