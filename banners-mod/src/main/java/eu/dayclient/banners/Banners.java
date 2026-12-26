@@ -23,12 +23,14 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Banery z panelu admina launchera. Launcher podaje adres folderu z plikiem banners.json i obrazami.
+ * Banery z panelu admina launchera. Adres folderu z plikiem banners.json i obrazami podaje launcher,
+ * a bez launchera mod używa domyślnego.
  * Pola zmienia tylko wątek renderowania, a pobieranie idzie w tle.
  */
 public final class Banners {
 	private static final Logger LOGGER = LoggerFactory.getLogger("DayClient Banery");
-	private static final String BASE = System.getProperty("dayclient.banners");
+	private static final String BASE = System.getProperty("dayclient.banners",
+		"https://raw.githubusercontent.com/szefdev/dayclient-launcher/main/banners/");
 	private static final Pattern IMAGE = Pattern.compile("[\\w-]+\\.png");
 	private static final long REFRESH_MS = 5 * 60_000;
 	private static final int SHADE = 0x66000000;
@@ -46,9 +48,8 @@ public final class Banners {
 	}
 
 	public static void draw(GuiGraphics graphics, String ip, int x, int y, int width, int height) {
-		if (BASE == null) return;
 		refresh();
-		String image = images.get(normalize(ip));
+		String image = find(normalize(ip));
 		if (image == null) return;
 		if (!textures.containsKey(image)) load(image);
 		BannerTexture texture = textures.get(image);
@@ -61,6 +62,18 @@ public final class Banners {
 		int cropH = Math.min(h, w * height / width);
 		graphics.blit(RenderPipelines.GUI_TEXTURED, id(image), x, y, (w - cropW) / 2f, (h - cropH) / 2f, width, height, cropW, cropH, w, h);
 		graphics.fill(x, y, x + width, y + height, SHADE);
+	}
+
+	/** Baner dla banansmp.pl pasuje też do mc.banansmp.pl, chyba że ten adres ma własny. */
+	private static String find(String ip) {
+		String image = images.get(ip);
+		if (image != null) return image;
+		String host = ip.replaceFirst(":\\d+$", "");
+		for (int dot = host.indexOf('.'); dot >= 0; dot = host.indexOf('.', dot + 1)) {
+			image = images.get(host.substring(dot + 1));
+			if (image != null) return image;
+		}
+		return null;
 	}
 
 	private static void refresh() {
