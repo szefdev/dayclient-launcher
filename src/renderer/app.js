@@ -89,10 +89,19 @@ async function login() {
   }
 }
 
+// Głowa na czas wczytywania skina i dla graczy bez niego.
+const DEFAULT_HEAD = ['aaaaaaaa', 'aaaaaaaa', 'abbbbbba', 'bbbbbbbb', 'bwebbewb', 'bbbccbbb', 'bbddddbb', 'bbbbbbbb'];
+const HEAD_COLORS = { a: '#3d2817', b: '#c68e6f', c: '#a86f52', d: '#7c4634', e: '#3f5fa8', w: '#ffffff' };
+
 /** Głowa gracza wycięta z jego skina: twarz i nakładka z włosami lub czapką. */
 function playerHead(skin) {
   const canvas = el('canvas', { width: 8, height: 8 });
   const g = canvas.getContext('2d');
+  DEFAULT_HEAD.forEach((row, y) => [...row].forEach((color, x) => {
+    g.fillStyle = HEAD_COLORS[color];
+    g.fillRect(x, y, 1, 1);
+  }));
+  if (!skin) return canvas;
   const image = new Image();
   image.onload = () => {
     g.drawImage(image, 8, 8, 8, 8, 0, 0, 8, 8);
@@ -107,7 +116,7 @@ function renderAccount() {
   if (account) {
     const out = el('button', { className: 'icon', title: 'Wyloguj', ariaLabel: 'Wyloguj' }, icon('log-out'));
     out.onclick = () => act(out, () => api.logout());
-    box.replaceChildren(...[account.skin && playerHead(account.skin), el('strong', { textContent: account.name }), out].filter(Boolean));
+    box.replaceChildren(playerHead(account.skin), el('strong', { textContent: account.name }), out);
   } else {
     const button = el('button', { textContent: 'Zaloguj się', disabled: loggingIn });
     button.onclick = () => act(null, login);
@@ -294,16 +303,170 @@ $('repair').onclick = () => {
   act(null, async () => { await api.repair(); toast('Pliki gry są w porządku'); });
 };
 
+// --- Aktualności ---
+let news = [];
+
+function renderNews(message) {
+  const posts = news.map((item) => el('article', {},
+    item.image && newsPhoto(item.image),
+    el('div', {},
+      el('time', { dateTime: item.date, textContent: new Date(item.date).toLocaleDateString('pl-PL', { day: 'numeric', month: 'long', year: 'numeric' }) }),
+      el('h3', { textContent: item.title }),
+      el('p', { textContent: item.text }))));
+  if (!posts.length) posts.push(el('p', { className: 'empty', textContent: message ?? 'Na razie nie ma aktualności.' }));
+  $('news').replaceChildren(...posts);
+
+  const unread = news.length > 0 && news[0].id !== localStorage.getItem('news-seen');
+  if (unread && document.body.dataset.page === 'news') localStorage.setItem('news-seen', news[0].id);
+  document.querySelector('nav [data-page=news]').classList.toggle('unread', unread && document.body.dataset.page !== 'news');
+}
+
+function newsPhoto(src) {
+  const img = el('img', { src, alt: '', loading: 'lazy' });
+  img.onerror = () => img.remove();
+  return img;
+}
+
+async function refreshNews() {
+  if (!news.length) renderNews('Wczytuję…');
+  try {
+    news = await api.newsList();
+    renderNews();
+  } catch {
+    renderNews('Nie udało się wczytać aktualności. Sprawdź internet.');
+  }
+}
+
+$('shop').onclick = () => act(null, () => api.openShop());
+
+// --- Panel admina: F2 + W ---
+let editing = null; // wpis w edycji albo null, gdy powstaje nowy
+let photo = 'keep'; // keep | new | none
+
+let f2 = false;
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'F2') f2 = true;
+  if (!f2 || e.code !== 'KeyW') return;
+  e.preventDefault();
+  if (e.repeat || document.querySelector('dialog[open]')) return;
+  $('unlock-form').reset();
+  $('unlock').showModal();
+});
+window.addEventListener('keyup', (e) => { if (e.key === 'F2') f2 = false; });
+window.addEventListener('blur', () => { f2 = false; });
+
+$('unlock-cancel').onclick = () => $('unlock').close();
+$('unlock-form').onsubmit = (e) => {
+  e.preventDefault();
+  act(e.submitter, async () => {
+    try {
+      const { connected } = await api.adminUnlock($('password').value);
+      $('unlock').close();
+      showAdmin(connected);
+    } catch (error) {
+      $('password').select();
+      $('password').setCustomValidity(error.message);
+      $('password').reportValidity();
+    }
+  });
+};
+$('password').oninput = () => $('password').setCustomValidity('');
+
+function showAdmin(connected) {
+  $('connect').hidden = connected;
+  $('editor').hidden = !connected;
+  if (connected) {
+    editNews(null);
+    renderNewsAdmin();
+    refreshNews().then(renderNewsAdmin);
+  }
+  showPage('admin');
+}
+
+function showPhoto(src) {
+  $('news-preview').hidden = !src;
+  if (src) $('news-preview').src = src;
+  $('news-image').lastChild.data = src ? 'Zmień zdjęcie' : 'Dodaj zdjęcie';
+  $('news-image-remove').hidden = !src;
+}
+
+function editNews(item) {
+  editing = item;
+  photo = 'keep';
+  $('news-form-title').textContent = item ? 'Edytuj aktualność' : 'Nowa aktualność';
+  $('news-publish').textContent = item ? 'Zapisz zmiany' : 'Opublikuj';
+  $('news-title').value = item?.title ?? '';
+  $('news-text').value = item?.text ?? '';
+  $('news-cancel').hidden = !item;
+  showPhoto(item?.image);
+}
+
+function renderNewsAdmin() {
+  $('news-admin').replaceChildren(...news.map((item) => {
+    const edit = el('button', { className: 'icon', title: 'Edytuj', ariaLabel: `Edytuj: ${item.title}` }, icon('pencil'));
+    edit.onclick = () => { editNews(item); $('page-admin').scrollTop = 0; $('news-title').focus(); };
+    const remove = el('button', { className: 'icon', title: 'Usuń', ariaLabel: `Usuń: ${item.title}` }, icon('trash-2'));
+    remove.onclick = () => act(remove, () => removeNews(item));
+    return el('li', {},
+      el('div', { className: 'info' }, el('b', { textContent: item.title }), el('p', { textContent: new Date(item.date).toLocaleDateString('pl-PL') })),
+      el('div', { className: 'actions' }, edit, remove));
+  }));
+}
+
+async function removeNews(item) {
+  const dialog = $('news-remove');
+  $('news-remove-title').textContent = item.title;
+  dialog.returnValue = '';
+  dialog.showModal();
+  await new Promise((resolve) => { dialog.onclose = resolve; });
+  if (dialog.returnValue !== 'remove') return;
+  news = await api.newsRemove(item.id);
+  if (editing?.id === item.id) editNews(null);
+  renderNews();
+  renderNewsAdmin();
+  toast('Usunięto aktualność. Gracze przestaną ją widzieć w ciągu kilku minut');
+}
+
+$('token-page').onclick = () => act(null, () => api.adminTokenPage());
+$('connect').onsubmit = (e) => {
+  e.preventDefault();
+  act(e.submitter, async () => {
+    await api.adminConnect($('token').value);
+    $('connect').reset();
+    showAdmin(true);
+  });
+};
+$('disconnect').onclick = () => act($('disconnect'), async () => { await api.adminDisconnect(); showAdmin(false); });
+$('news-image').onclick = () => act($('news-image'), async () => {
+  const preview = await api.newsPickImage();
+  if (!preview) return;
+  photo = 'new';
+  showPhoto(preview);
+});
+$('news-image-remove').onclick = () => { photo = 'none'; showPhoto(null); };
+$('news-cancel').onclick = () => editNews(null);
+$('news-form').onsubmit = (e) => {
+  e.preventDefault();
+  act($('news-publish'), async () => {
+    news = await api.newsSave({ id: editing?.id, title: $('news-title').value, text: $('news-text').value, image: photo });
+    editNews(null);
+    renderNews();
+    renderNewsAdmin();
+    toast('Opublikowano. Gracze zobaczą to w ciągu kilku minut');
+  });
+};
+
 // --- Nawigacja i start ---
 function showPage(name) {
   for (const button of document.querySelectorAll('nav [data-page]')) {
     const current = button.dataset.page === name;
     if (current) button.setAttribute('aria-current', 'page');
     else button.removeAttribute('aria-current');
-    $(`page-${button.dataset.page}`).hidden = !current;
   }
+  for (const page of document.querySelectorAll('main > section')) page.hidden = page.id !== `page-${name}`;
   document.body.dataset.page = name;
   if (name === 'mods') act(null, refreshMods);
+  if (name === 'news') refreshNews();
 }
 for (const button of document.querySelectorAll('nav [data-page]')) button.onclick = () => showPage(button.dataset.page);
 
@@ -331,4 +494,5 @@ api.on('crash', ({ message, log }) => {
   showMemory();
   renderAccount();
   renderUpdate(info.update);
+  refreshNews();
 })();

@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, net, safeStorage, session, shell, dialog, Menu } = require('electron');
+const { app, BrowserWindow, ipcMain, nativeImage, net, safeStorage, session, shell, dialog, Menu } = require('electron');
 const fsp = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
@@ -10,6 +10,7 @@ const { ModManager, search, PAGE_SIZE } = require('./mods');
 const { startGame, logPath } = require('./runner');
 const { createUpdater, fileLogger } = require('./updater');
 const relocate = require('./relocate');
+const { News, checkPassword, TOKEN_PAGE } = require('./news');
 
 const ICON = path.join(__dirname, '../renderer/icon.png');
 const ROOT = process.env.DAYCLIENT_ROOT || path.join(app.getPath('appData'), '.dayclient');
@@ -18,7 +19,8 @@ const BUNDLED_MODS = app.isPackaged
   : path.join(__dirname, '../../resources/mods');
 // Ustawienia, konto i logi są zawsze w ROOT. Pliki gry gracz może trzymać gdzie indziej.
 const files = {
-  settings: path.join(ROOT, 'settings.json'), account: path.join(ROOT, 'account.bin'), journal: path.join(ROOT, 'move.json'),
+  settings: path.join(ROOT, 'settings.json'), account: path.join(ROOT, 'account.bin'), admin: path.join(ROOT, 'admin.bin'),
+  journal: path.join(ROOT, 'move.json'),
 };
 let dirs;
 let mods;
@@ -36,6 +38,9 @@ let settings = { memoryMb: game.defaultMemoryMb(), hideOnLaunch: true, theme: 'a
 let state = { phase: 'idle' }; // idle | preparing | starting | running
 let working = 0; // trwające polecenia z okna, np. logowanie albo instalacja moda
 let updater = null;
+const news = new News();
+let admin = false; // czy podano hasło do panelu admina
+let newsImage = null; // zdjęcie wybrane w panelu, jeszcze nieopublikowane
 let update = { phase: 'none' }; // none | downloading | ready | installing
 
 const send = (channel, data) => {
@@ -65,6 +70,9 @@ async function loadState() {
   try {
     account = JSON.parse(safeStorage.decryptString(await fsp.readFile(files.account)));
   } catch { /* brak konta */ }
+  try {
+    news.token = safeStorage.decryptString(await fsp.readFile(files.admin));
+  } catch { /* to nie jest komputer admina */ }
 }
 
 function applySettings(input) {
@@ -128,7 +136,22 @@ async function login() {
   return publicAccount();
 }
 
+/** Nick i skin mogły się zmienić od ostatniego razu. Bez internetu zostają stare. */
+async function refreshProfile() {
+  const before = account;
+  if (!before) return;
+  try {
+    const fresh = await auth.freshAccount(before);
+    const next = fresh === before ? await auth.withProfile(before) : fresh;
+    if (account === before) await setAccount(next);
+  } catch (e) {
+    console.error('[profil]', e);
+  }
+}
+
+let profileRefresh = null;
 async function refreshAccount() {
+  await profileRefresh; // dwa odświeżenia tokenu naraz mogłyby się wykluczyć
   if (!account) throw new Error('Najpierw zaloguj się kontem Microsoft.');
   try {
     const fresh = await auth.freshAccount(account);
@@ -246,6 +269,24 @@ async function repair() {
 /** Zmiana plików modów w trakcie gry kończy się błędem, bo Windows blokuje otwarte pliki. */
 const whenIdle = (fn) => async (...args) => { busyGuard(); return fn(...args); };
 
+const asAdmin = (fn) => async (...args) => {
+  if (!admin) throw new Error('Najpierw otwórz panel admina.');
+  return fn(...args);
+};
+
+/** Zdjęcie do aktualności, zmniejszone, żeby szybko się wczytywało u graczy. */
+async function pickNewsImage() {
+  const picked = await dialog.showOpenDialog(window, {
+    title: 'Wybierz zdjęcie', properties: ['openFile'], filters: [{ name: 'Zdjęcia', extensions: ['png', 'jpg', 'jpeg'] }],
+  });
+  if (picked.canceled || !picked.filePaths.length) return null;
+  let image = nativeImage.createFromPath(picked.filePaths[0]);
+  if (image.isEmpty()) throw new Error('Nie udało się otworzyć tego zdjęcia.');
+  if (image.getSize().width > 1280) image = image.resize({ width: 1280, quality: 'best' });
+  newsImage = image.toJPEG(88);
+  return `data:image/jpeg;base64,${newsImage.toString('base64')}`;
+}
+
 const FOLDERS = { game: () => dirs.instance, mods: () => dirs.mods, logs: () => dirs.logs };
 
 const handlers = {
@@ -288,6 +329,30 @@ const handlers = {
     }
     return result;
   }),
+  newsList: () => news.list(),
+  openShop: () => shell.openExternal('https://dayclient.eu/shop'),
+  adminUnlock: async (password) => {
+    if (!checkPassword(password)) throw new Error('Złe hasło.');
+    admin = true;
+    return { connected: Boolean(news.token) };
+  },
+  adminTokenPage: asAdmin(() => shell.openExternal(TOKEN_PAGE)),
+  adminConnect: asAdmin(async (token) => {
+    await news.connect(token);
+    if (safeStorage.isEncryptionAvailable()) await writeAtomic(files.admin, safeStorage.encryptString(news.token));
+  }),
+  adminDisconnect: asAdmin(async () => {
+    news.token = null;
+    await fsp.rm(files.admin, { force: true });
+  }),
+  newsPickImage: asAdmin(pickNewsImage),
+  /** image: new (wybrane zdjęcie), none albo keep */
+  newsSave: asAdmin(async ({ id, title, text, image }) => {
+    const items = await news.save({ id, title, text, image: { new: newsImage, none: null }[image] });
+    newsImage = null;
+    return items;
+  }),
+  newsRemove: asAdmin((id) => news.remove(id)),
   installUpdate: async () => updater?.install(),
   openModPage: async (slug) => {
     if (!/^[\w!@$()`.+,"\-']{1,64}$/.test(String(slug))) throw new Error('Nieprawidłowy mod');
@@ -367,6 +432,7 @@ if (!app.requestSingleInstanceLock()) {
     session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
     await loadState();
     createWindow();
+    profileRefresh = refreshProfile();
     startUpdater();
   });
   app.on('window-all-closed', () => app.quit());

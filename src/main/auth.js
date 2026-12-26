@@ -123,4 +123,10 @@ async function freshAccount(account) {
   return minecraftAccount({ ...ms, refresh_token: ms.refresh_token || account.refreshToken });
 }
 
-module.exports = { authorizeUrl, parseRedirect, loginWithCode, freshAccount, AuthError };
+/** Konto z aktualnym nickiem i skinem. Działa też dla kont zapisanych, zanim launcher pamiętał skiny. */
+async function withProfile(account) {
+  const profile = await call('https://api.minecraftservices.com/minecraft/profile', { token: account.accessToken });
+  return profile.ok ? { ...account, name: profile.data.name, skin: skinUrl(profile.data) } : account;
+}
+
+module.exports = { authorizeUrl, parseRedirect, loginWithCode, freshAccount, withProfile, AuthError };
