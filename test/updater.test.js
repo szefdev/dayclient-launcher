@@ -53,3 +53,13 @@ test('nieudana instalacja nie restartuje launchera w kółko', async (t) => {
   await second.updater.install(); // przycisk nadal działa
   assert.equal(env.installs, 2);
 });
+
+test('ponawia sprawdzanie, gdy internet jeszcze nie działa', async () => {
+  let calls = 0;
+  const autoUpdater = Object.assign(new EventEmitter(), {
+    checkForUpdates: async () => { if (++calls < 3) throw new Error('net::ERR_CONNECTION_REFUSED'); },
+  });
+  createUpdater({ autoUpdater, attemptFile: '', isIdle: () => true, onStatus: () => {}, retryMs: 5 }).start();
+  await new Promise((r) => setTimeout(r, 80));
+  assert.equal(calls, 3);
+});
