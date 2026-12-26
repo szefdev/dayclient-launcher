@@ -20,7 +20,6 @@ jobs:
       - name: Sprawdź samoczynną aktualizację
         shell: pwsh
         run: ./scripts/test-update.ps1
-      - run: python scripts/add-banners.py dist/mod
       - uses: actions/upload-artifact@v4
         if: always()
         with:

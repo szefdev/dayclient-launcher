@@ -13,7 +13,6 @@ $setup = (Get-ChildItem dist-old/*.exe)[0].FullName
 Start-Process $setup -ArgumentList '/S' -Wait
 $app = (Get-ChildItem "$env:LOCALAPPDATA/Programs" -Recurse -Filter 'DayClient Launcher.exe')[0]
 Write-Host "Zainstalowano: $($app.VersionInfo.ProductVersion)"
-if (-not (Test-Path "$($app.DirectoryName)/resources/banners/dayclient-banners.jar")) { throw 'Brak moda z banerami w instalacji' }
 Set-Content "$($app.DirectoryName)/resources/app-update.yml" "provider: generic`nurl: http://127.0.0.1:8123`nupdaterCacheDirName: dayclient-launcher-updater"
 
 $server = Start-Process python -ArgumentList '-m', 'http.server', '8123', '--bind', '127.0.0.1', '--directory', 'dist' -PassThru -RedirectStandardError server.log

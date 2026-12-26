@@ -1,7 +1,0 @@
-{
-  "required": false,
-  "package": "eu.dayclient.banners.mixin",
-  "compatibilityLevel": "JAVA_21",
-  "client": ["ServerEntryMixin"],
-  "injectors": { "defaultRequire": 0 }
-}

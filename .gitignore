@@ -2,6 +2,3 @@ node_modules/
 dist*/
 screenshot.png
 server.log
-banners-mod/.gradle/
-banners-mod/build/
-banners-mod/bin/

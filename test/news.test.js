@@ -5,7 +5,6 @@ const crypto = require('node:crypto');
 const download = require('../src/main/download');
 const { GitHub, checkPassword } = require('../src/main/github');
 const { News, normalize } = require('../src/main/news');
-const { Banners, normalizeIp } = require('../src/main/banners');
 
 const TOKEN = 'github_pat_0123456789abcdef';
 
@@ -18,7 +17,7 @@ function fakeGitHub(t) {
   download.configure({
     fetch: async (url, { method = 'GET', headers = {}, body } = {}) => {
       const { host, pathname } = new URL(url);
-      const name = pathname.split(/\/(?:news|banners)\//)[1];
+      const name = pathname.split('/news/')[1];
       if (host === 'raw.githubusercontent.com') {
         assert.equal(headers.Authorization, undefined);
         return files.has(name) ? new Response(Buffer.from(files.get(name), 'base64')) : reply(404);
@@ -101,27 +100,4 @@ test('zepsute wpisy i obce zdjęcia odpadają', () => {
   assert.deepEqual(normalize({}), []);
   assert.deepEqual(normalize([null, { id: 'a' }, { id: 'b', title: 'T', text: 't', date, image: '../../x.jpg' }]),
     [{ id: 'b', title: 'T', text: 't', date, image: null }]);
-});
-
-test('serwer ma jeden baner, niezależnie od zapisu adresu', async (t) => {
-  const { files } = fakeGitHub(t);
-  const github = new GitHub();
-  await github.connect(TOKEN);
-  const banners = new Banners(github);
-  await banners.save('Play.Serwer.pl:25565', Buffer.from('jeden'));
-  await banners.save('1.2.3.4:25570', Buffer.from('dwa'));
-  await banners.save(' play.serwer.pl ', Buffer.from('trzy'));
-  const items = await new Banners(new GitHub()).list();
-  assert.deepEqual(items.map((b) => b.ip), ['play.serwer.pl', '1.2.3.4:25570']);
-  assert.match(items[0].image, /\/banners\/[\w-]+\.png$/);
-  assert.equal(files.size, 3);
-  await banners.remove('play.serwer.pl');
-  assert.equal(files.size, 2);
-  await assert.rejects(banners.save('to nie adres', Buffer.from('x')), /adres serwera/);
-  assert.equal(files.size, 2);
-});
-
-test('adres serwera bez domyślnego portu', () => {
-  assert.equal(normalizeIp(' MC.Test.pl.:25565'), 'mc.test.pl');
-  assert.equal(normalizeIp('mc.test.pl:255651'), 'mc.test.pl:255651');
 });

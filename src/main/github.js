@@ -116,4 +116,4 @@ class Collection {
   }
 }
 
-module.exports = { GitHub, Collection, checkPassword, rawFolder, TOKEN_PAGE };
+module.exports = { GitHub, Collection, checkPassword, TOKEN_PAGE };

@@ -266,6 +266,103 @@ $('mods-add').onclick = () => act($('mods-add'), async () => {
     await refreshMods();
   }
 });
+// --- Przenoszenie modów z innych launcherów ---
+let importDir = null;
+let importing = false;
+
+/** Jedno okienko z trzema krokami: instancja, wybór modów, wynik. */
+function showImport({ title, text, rows, folder = false, back = false, go = null }) {
+  $('import-title').textContent = title;
+  $('import-text').textContent = text;
+  $('import-list').replaceChildren(...rows);
+  $('import-list').scrollTop = 0;
+  $('import-folder').hidden = !folder;
+  $('import-back').hidden = !back;
+  $('import-go').hidden = !go;
+  $('import-go').textContent = go || '';
+  if (!$('import').open) $('import').showModal();
+}
+
+async function chooseInstance() {
+  showImport({ title: 'Przenieś mody', text: 'Szukam innych launcherów…', rows: [] });
+  const instances = await api.importInstances();
+  showImport({
+    title: 'Przenieś mody',
+    text: instances.length
+      ? 'Wybierz instancję. Mody w drugim launcherze zostaną bez zmian.'
+      : 'Nie znalazłem modów w innych launcherach. Wskaż folder instancji albo folder z modami.',
+    rows: instances.map((instance) => {
+      const choose = el('button', { className: 'instance' },
+        el('span', {}, el('strong', { textContent: instance.name }), el('small', { textContent: instance.launcher })),
+        `${instance.count} ${plural(instance.count, 'mod', 'mody', 'modów')}`);
+      choose.onclick = () => act(choose, () => chooseMods(instance));
+      return el('li', {}, choose);
+    }),
+    folder: true,
+  });
+}
+
+function plural(n, one, few, many) {
+  if (n === 1) return one;
+  return n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? few : many;
+}
+
+const pickedMods = () => [...$('import-list').querySelectorAll('input:checked')].map((input) => input.value);
+function renderImportCount() {
+  const count = pickedMods().length;
+  $('import-go').textContent = count ? `Przenieś ${count} ${plural(count, 'mod', 'mody', 'modów')}` : 'Przenieś';
+  $('import-go').disabled = !count;
+}
+
+async function chooseMods(instance) {
+  const mods = await api.importList(instance.dir);
+  importDir = instance.dir;
+  showImport({
+    title: instance.name,
+    text: `Odznacz mody, których nie chcesz. Mody na inną wersję gry zamienię na wersje dla ${info.mcVersion}, jeśli są na Modrinth.`,
+    rows: mods.map((mod) => el('li', {}, el('label', {},
+      el('input', { type: 'checkbox', value: mod.name, checked: !mod.present, disabled: mod.present, onchange: renderImportCount }),
+      el('span', {}, el('strong', { textContent: mod.title }), el('small', { textContent: mod.present ? 'Już jest w DayClient' : mod.version }))))),
+    back: true, go: 'Przenieś',
+  });
+  renderImportCount();
+}
+
+async function importMods() {
+  const names = pickedMods();
+  importing = true;
+  showImport({ title: 'Przenoszę mody', text: 'Sprawdzam pliki…', rows: [] });
+  $('import-close').hidden = true;
+  try {
+    const { added, failed, warnings } = await api.importMods(importDir, names);
+    const total = `Przeniesiono ${added.length} z ${names.length} ${plural(names.length, 'moda', 'modów', 'modów')}.`;
+    showImport({
+      title: failed.length ? 'Nie wszystko udało się przenieść' : 'Mody są przeniesione',
+      text: failed.length ? `${total} Pozostałe nie pasują do tej gry:` : total,
+      rows: [...failed.map(({ title, reason }) => [title, reason]), ...warnings.map((w) => ['Uwaga', w])]
+        .map(([title, detail]) => el('li', {}, el('span', {}, el('strong', { textContent: title }), el('small', { textContent: detail })))),
+    });
+  } catch (e) {
+    $('import').close();
+    throw e;
+  } finally {
+    importing = false;
+    $('import-close').hidden = false;
+    await refreshMods();
+  }
+}
+
+api.on('import', ({ done, total, title }) => { $('import-text').textContent = `${done + 1} z ${total}: ${title}`; });
+$('import').addEventListener('cancel', (e) => { if (importing) e.preventDefault(); });
+$('import-close').onclick = () => $('import').close();
+$('import-back').onclick = () => act($('import-back'), chooseInstance);
+$('import-go').onclick = () => act(null, importMods);
+$('import-folder').onclick = () => act($('import-folder'), async () => {
+  const instance = await api.importPickFolder();
+  if (instance) await chooseMods(instance);
+});
+$('mods-import').onclick = () => act($('mods-import'), chooseInstance);
+
 $('mods-update').onclick = () => act($('mods-update'), async () => {
   const { updated, held } = await api.modsUpdate();
   const text = updated.length ? `Zaktualizowano: ${updated.join(', ')}` : 'Wszystkie mody są aktualne';
@@ -402,12 +499,10 @@ $('password').oninput = () => $('password').setCustomValidity('');
 function showAdmin(connected) {
   $('connect').hidden = connected;
   $('editor').hidden = !connected;
-  $('admin-tabs').hidden = !connected;
   if (connected) {
     editNews(null);
     renderNewsAdmin();
     refreshNews().then(renderNewsAdmin);
-    act(null, async () => renderBanners(await api.bannersList()));
   }
   showPage('admin');
 }
@@ -488,65 +583,6 @@ $('news-form').onsubmit = (e) => {
     renderNewsAdmin();
     toast('Opublikowano. Gracze zobaczą to w ciągu kilku minut');
   });
-};
-
-// --- Banery serwerów ---
-const BANNER_BLUR = 4;
-
-/** Przycina obraz do kształtu wpisu na liście serwerów i lekko go rozmazuje. */
-async function drawBanner(src) {
-  const image = new Image();
-  image.src = src;
-  await image.decode();
-  const { width, height } = $('banner-canvas');
-  const g = $('banner-canvas').getContext('2d');
-  // Zapas za krawędzią, żeby rozmazanie nie robiło przezroczystych brzegów.
-  const edge = BANNER_BLUR * 3;
-  const scale = Math.max((width + 2 * edge) / image.width, (height + 2 * edge) / image.height);
-  const w = image.width * scale;
-  const h = image.height * scale;
-  g.filter = `blur(${BANNER_BLUR}px)`;
-  g.drawImage(image, (width - w) / 2, (height - h) / 2, w, h);
-}
-
-function resetBanner() {
-  $('banner-form').reset();
-  $('banner-preview').hidden = true;
-  $('banner-publish').disabled = true;
-  $('banner-image').lastChild.data = 'Wybierz obraz';
-}
-
-function renderBanners(banners) {
-  $('banners-admin').replaceChildren(...banners.map(({ ip, image }) => {
-    const remove = el('button', { className: 'icon', title: 'Usuń', ariaLabel: `Usuń baner: ${ip}` }, icon('trash-2'));
-    remove.onclick = () => act(remove, async () => {
-      if (!await confirmRemove('Usunąć ten baner?', ip)) return;
-      renderBanners(await api.bannersRemove(ip));
-      toast('Usunięto baner. Gracze przestaną go widzieć w ciągu kilku minut');
-    });
-    return el('li', {}, el('img', { src: image, alt: '' }), el('div', { className: 'info' }, el('b', { textContent: ip })), remove);
-  }));
-}
-
-$('banner-ip').oninput = () => { $('banner-name').textContent = $('banner-ip').value; };
-$('banner-image').onclick = () => act($('banner-image'), async () => {
-  const picked = await api.bannersPickImage();
-  if (!picked) return;
-  await drawBanner(picked);
-  $('banner-name').textContent = $('banner-ip').value;
-  $('banner-preview').hidden = false;
-  $('banner-publish').disabled = false;
-  $('banner-image').lastChild.data = 'Zmień obraz';
-});
-$('banner-form').onsubmit = async (e) => {
-  e.preventDefault();
-  let done = false;
-  await act($('banner-publish'), async () => {
-    renderBanners(await api.bannersSave($('banner-ip').value, $('banner-canvas').toDataURL('image/png')));
-    toast('Opublikowano baner. Gracze zobaczą go w ciągu kilku minut');
-    done = true;
-  });
-  if (done) resetBanner();
 };
 
 // --- Nawigacja i start ---

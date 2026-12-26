@@ -5,6 +5,7 @@ const path = require('node:path');
 const { json, downloadFile, hashFile } = require('./download');
 const { MC_VERSION } = require('./game');
 const { readMeta, versionMatches } = require('./jar');
+const { jars } = require('./launchers');
 
 const API = 'https://api.modrinth.com/v2';
 const FABRIC_API_ID = 'P7dR8mSH';
@@ -170,6 +171,75 @@ class ModManager {
       const version = found && pickVersion([found]);
       return this.installInto(await this.readIndex(), { local: { path: sourcePath, name, meta, version } });
     });
+  }
+
+  /** Mody z folderu innego launchera. present: taki mod już tu jest, więc nie trzeba go przenosić. */
+  async readFolder(dir) {
+    const names = await jars(dir);
+    const files = await Promise.all(names.map(async (name) => {
+      const file = path.join(dir, name);
+      return { name, file, meta: await readMeta(file).catch(() => null), hash: await hashFile(file, 'sha512') };
+    }));
+    const versions = files.length ? await json(`${API}/version_files`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ hashes: files.map((f) => f.hash), algorithm: 'sha512' }),
+    }) : {};
+    const [index, installed] = await Promise.all([this.readIndex(), this.installedMetas()]);
+    return files.map(({ name, meta, hash }) => {
+      const projectId = versions[hash]?.project_id ?? null;
+      return {
+        name, projectId, title: meta?.name || name, version: meta?.version || '',
+        present: installed.some((f) => (meta && f.meta?.id === meta.id) || (projectId && f.file === index.mods[projectId]?.file)),
+      };
+    }).sort((a, b) => a.title.localeCompare(b.title, 'pl'));
+  }
+
+  /**
+   * Kopiuje wybrane mody z innego launchera, a tamte zostawia bez zmian. Mod na inną wersję gry
+   * zastępuje wersją na tę z Modrinth. Jeden niepasujący mod nie przerywa reszty.
+   */
+  async importFrom(dir, names, onProgress = () => {}) {
+    const chosen = (await this.readFolder(dir)).filter((m) => names.includes(m.name));
+    const metas = new Map(await Promise.all(chosen.map(async (m) => [m, await readMeta(path.join(dir, m.name)).catch(() => null)])));
+
+    // Najpierw biblioteki, żeby mody, które ich wymagają, nie pobierały ich drugi raz.
+    const order = new Set();
+    const visiting = new Set();
+    const visit = (mod) => {
+      if (visiting.has(mod)) return;
+      visiting.add(mod);
+      for (const modId of Object.keys(metas.get(mod)?.depends || {})) chosen.filter((m) => metas.get(m)?.provided.has(modId)).forEach(visit);
+      order.add(mod);
+    };
+    chosen.forEach(visit);
+
+    const result = { added: [], failed: [], warnings: [] };
+    let done = 0;
+    for (const mod of order) {
+      onProgress({ done: done++, total: order.size, title: mod.title });
+      try {
+        // Mod mógł już dojść jako zależność poprzedniego.
+        const now = (await this.installedMetas()).some((f) => f.meta && f.meta.id === metas.get(mod)?.id);
+        if (!now) result.warnings.push(...(await this.importOne(path.join(dir, mod.name), mod.projectId, metas.get(mod))).warnings);
+        result.added.push(mod.title);
+      } catch (e) {
+        console.error('[przenoszenie modów]', mod.name, e);
+        result.failed.push({ title: mod.title, reason: e.message });
+      }
+    }
+    return result;
+  }
+
+  async importOne(file, projectId, meta) {
+    const fits = meta && versionMatches(MC_VERSION, meta.depends.minecraft ?? '*');
+    if (!projectId) return this.addLocal(file);
+    if (!fits) return this.install(projectId);
+    try {
+      return await this.addLocal(file);
+    } catch (e) {
+      if (!(e instanceof ConflictError)) throw e;
+      return this.install(projectId);
+    }
   }
 
   /** Mody na dysku razem z danymi z ich plików. */
