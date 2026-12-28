@@ -4,6 +4,8 @@ const { contextBridge, ipcRenderer } = require('electron');
 const METHODS = [
   'init', 'login', 'logout', 'selectAccount', 'skin', 'play', 'repair', 'saveSettings', 'openFolder', 'chooseGameDir', 'checkDefaultGameDir', 'changeGameDir',
   'modsList', 'modsSearch', 'modsInstall', 'modsUpdate', 'modsToggle', 'modsRemove', 'modsAddFile', 'openModPage', 'installUpdate',
+  'resourcesList', 'resourcesInstall', 'resourcesUpdate', 'resourcesToggle', 'resourcesRemove', 'resourcesAddFile',
+  'modpackCurrent', 'modpackInstall', 'modpackUpdate', 'modpackRemove',
   'newsList', 'adminUnlock', 'adminTokenPage', 'adminConnect', 'adminDisconnect', 'newsPickImage', 'newsSave', 'newsRemove',
   'importInstances', 'importPickFolder', 'importList', 'importMods',
 ];

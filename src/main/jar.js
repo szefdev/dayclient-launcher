@@ -136,4 +136,4 @@ function versionMatches(version, range) {
   return [].concat(range).some((r) => String(r).trim().split(/\s+/).filter(Boolean).every((term) => termMatches(version, term)));
 }
 
-module.exports = { readMeta, versionMatches };
+module.exports = { zipEntries, readEntry, readMeta, versionMatches };

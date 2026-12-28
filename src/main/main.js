@@ -8,6 +8,8 @@ const game = require('./game');
 const auth = require('./auth');
 const { Accounts } = require('./accounts');
 const { ModManager, search, PAGE_SIZE } = require('./mods');
+const { ResourcePacks } = require('./resourcepacks');
+const { ModpackManager } = require('./modpack');
 const { startGame, logPath } = require('./runner');
 const { createUpdater, fileLogger } = require('./updater');
 const relocate = require('./relocate');
@@ -31,9 +33,13 @@ const files = {
 };
 let dirs;
 let mods;
+let resources;
+let modpack;
 function useGameDir(root) {
   dirs = { ...game.layout(root), logs: path.join(ROOT, 'launcher-logs') };
   mods = new ModManager({ root, modsDir: dirs.mods, bundledDir: BUNDLED_MODS });
+  resources = new ResourcePacks({ instanceDir: dirs.instance, mods });
+  modpack = new ModpackManager({ root, instanceDir: dirs.instance, mods, resources });
 }
 useGameDir(ROOT);
 
@@ -320,6 +326,20 @@ async function repair() {
   }
 }
 
+/** Praca na modpacku trwa długo, więc postęp widać na przycisku Graj, a gra nie ruszy w połowie. */
+const asPreparing = (fn) => async (...args) => {
+  busyGuard();
+  onProgress({ label: t('Przygotowuję modpack'), percent: null });
+  try {
+    await assertGameDir();
+    // DayClient i Fabric API muszą już być, żeby sprawdzić, które mody do nich pasują.
+    await mods.ensureRequired(onProgress);
+    return await fn(...args);
+  } finally {
+    setState({ phase: 'idle' });
+  }
+};
+
 /** Zmiana plików modów w trakcie gry kończy się błędem, bo Windows blokuje otwarte pliki. */
 const whenIdle = (fn) => async (...args) => { busyGuard(); return fn(...args); };
 
@@ -361,7 +381,20 @@ function knownInstance(dir) {
   return dir;
 }
 
-const FOLDERS = { game: () => dirs.instance, mods: () => dirs.mods, logs: () => dirs.logs };
+async function addFiles(manager, { title, name, extension }) {
+  const picked = await dialog.showOpenDialog(window, {
+    title, properties: ['openFile', 'multiSelections'], filters: [{ name, extensions: [extension] }],
+  });
+  const result = { added: [], warnings: [] };
+  for (const file of picked.filePaths) {
+    const { added, warnings } = await manager.addLocal(file);
+    result.added.push(...added);
+    result.warnings.push(...warnings);
+  }
+  return result;
+}
+
+const FOLDERS = { game: () => dirs.instance, mods: () => dirs.mods, resourcepacks: () => resources.dir, logs: () => dirs.logs };
 
 const handlers = {
   init: async () => ({
@@ -398,18 +431,17 @@ const handlers = {
   modsUpdate: whenIdle(() => mods.updateAll()),
   modsToggle: whenIdle((file, enabled) => mods.setEnabled(String(file), Boolean(enabled))),
   modsRemove: whenIdle((file) => mods.remove(String(file))),
-  modsAddFile: whenIdle(async () => {
-    const picked = await dialog.showOpenDialog(window, {
-      title: t('Wybierz pliki modów'), properties: ['openFile', 'multiSelections'], filters: [{ name: t('Mody'), extensions: ['jar'] }],
-    });
-    const result = { added: [], warnings: [] };
-    for (const file of picked.filePaths) {
-      const { added, warnings } = await mods.addLocal(file);
-      result.added.push(...added);
-      result.warnings.push(...warnings);
-    }
-    return result;
-  }),
+  modsAddFile: whenIdle(() => addFiles(mods, { title: t('Wybierz pliki modów'), name: t('Mody'), extension: 'jar' })),
+  resourcesList: async () => { await assertGameDir(); return resources.list(); },
+  resourcesInstall: whenIdle((id) => resources.install(String(id))),
+  resourcesUpdate: whenIdle(() => resources.updateAll()),
+  resourcesToggle: whenIdle((file, enabled) => resources.setEnabled(String(file), Boolean(enabled))),
+  resourcesRemove: whenIdle((file) => resources.remove(String(file))),
+  resourcesAddFile: whenIdle(() => addFiles(resources, { title: t('Wybierz resource packi'), name: t('Resource packi'), extension: 'zip' })),
+  modpackCurrent: () => modpack.current(),
+  modpackInstall: asPreparing((id) => modpack.install(String(id), onProgress)),
+  modpackUpdate: asPreparing(() => modpack.update(onProgress)),
+  modpackRemove: asPreparing(() => modpack.remove()),
   newsList: () => news.list(),
   skin: (url) => skins.get(String(url)),
   adminUnlock: async (password) => {
@@ -450,9 +482,9 @@ const handlers = {
   }),
   importMods: whenIdle((dir, names) => mods.importFrom(knownInstance(dir), names, (progress) => send('import', progress))),
   installUpdate: async () => updater?.install(),
-  openModPage: async (slug) => {
+  openModPage: async (slug, type) => {
     if (!/^[\w!@$()`.+,"\-']{1,64}$/.test(String(slug))) throw new Error(t('Nieprawidłowy mod'));
-    await shell.openExternal(`https://modrinth.com/mod/${encodeURIComponent(slug)}`);
+    await shell.openExternal(`https://modrinth.com/${['resourcepack', 'modpack'].includes(type) ? type : 'mod'}/${encodeURIComponent(slug)}`);
   },
 };
 

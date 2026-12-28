@@ -36,6 +36,9 @@ Launcher przyjmuje mody z Modrinth i z plików `.jar`. Brakujące zależności d
 Plików, które nie są modami na Fabric 1.21.11, nie dodaje. Aktualizacja pomija mody, których nowa wersja
 kłóci się z innymi zainstalowanymi.
 
+Z Modrinth można też dodawać resource packi, które od razu włączają się w grze, i modpacki. Modpack jest najwyżej jeden naraz,
+a jego usunięcie przywraca mody i pliki gracza sprzed instalacji.
+
 **Przenieś z innego launchera** kopiuje mody z Minecraft Launchera, Modrinth App, CurseForge, Prism Launchera, PolyMC,
 MultiMC, GDLaunchera i ATLaunchera albo ze wskazanego folderu. Mody na inną wersję gry zamienia na wersje dla 1.21.11.
 
@@ -70,6 +73,7 @@ node scripts/smoke.js /tmp/test   # prawdziwy start gry w trybie demo
 
 - `src/main/game.js` pobiera grę i buduje komendę startową
 - `src/main/mods.js` obsługuje mody i Modrinth
+- `src/main/resourcepacks.js` i `src/main/modpack.js` obsługują resource packi i modpacki
 - `src/main/jar.js` czyta wymagania zapisane w pliku moda
 - `src/main/github.js` zapisuje w repozytorium treści z panelu admina
 - `src/main/skins.js` pobiera skiny do lobby

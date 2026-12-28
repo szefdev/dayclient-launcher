@@ -14,15 +14,16 @@ const PAGE_SIZE = 20;
 const BUILTIN = new Set(['minecraft', 'java', 'fabricloader', 'mixinextras']);
 const SORTS = ['relevance', 'downloads', 'follows', 'newest', 'updated'];
 
-async function search({ query = '', offset = 0, sort = 'relevance' }) {
+const FACETS = {
+  mod: [['project_type:mod'], ['categories:fabric'], ['client_side:required', 'client_side:optional']],
+  resourcepack: [['project_type:resourcepack']],
+  modpack: [['project_type:modpack'], ['categories:fabric'], ['client_side:required', 'client_side:optional']],
+};
+
+async function search({ query = '', offset = 0, sort = 'relevance', type = 'mod' }) {
   const params = new URLSearchParams({
     query: String(query).slice(0, 200),
-    facets: JSON.stringify([
-      ['project_type:mod'],
-      ['categories:fabric'],
-      [`versions:${MC_VERSION}`],
-      ['client_side:required', 'client_side:optional'],
-    ]),
+    facets: JSON.stringify([...(Object.hasOwn(FACETS, type) ? FACETS[type] : FACETS.mod), [`versions:${MC_VERSION}`]]),
     index: SORTS.includes(sort) ? sort : 'relevance',
     offset: String(Math.max(0, Number(offset) || 0)),
     limit: String(PAGE_SIZE),
@@ -38,20 +39,22 @@ async function search({ query = '', offset = 0, sort = 'relevance' }) {
 }
 
 /** Najnowsza wersja stabilna, a gdy jej nie ma, najnowsza beta lub alfa. */
-function pickVersion(versions) {
+function pickVersion(versions, loader = 'fabric') {
   const fits = versions
-    .filter((v) => v.loaders.includes('fabric') && v.game_versions.includes(MC_VERSION) && v.files.length)
+    .filter((v) => v.loaders.includes(loader) && v.game_versions.includes(MC_VERSION) && v.files.length)
     .sort((a, b) => Date.parse(b.date_published) - Date.parse(a.date_published));
   return fits.find((v) => v.version_type === 'release') || fits[0] || null;
 }
 
-async function latestVersion(projectId) {
+async function latestVersion(projectId, loader = 'fabric') {
   const params = new URLSearchParams({
-    loaders: JSON.stringify(['fabric']),
+    loaders: JSON.stringify([loader]),
     game_versions: JSON.stringify([MC_VERSION]),
   });
-  return pickVersion(await json(`${API}/project/${encodeURIComponent(projectId)}/version?${params}`));
+  return pickVersion(await json(`${API}/project/${encodeURIComponent(projectId)}/version?${params}`), loader);
 }
+
+const primaryFile = (version) => version.files.find((f) => f.primary) || version.files[0];
 
 function safeJarName(name) {
   const base = path.basename(String(name).replace(/\\/g, '/')).replace(/[<>:"|?*\x00-\x1f]/g, '_');
@@ -59,7 +62,14 @@ function safeJarName(name) {
   return base;
 }
 
-class ConflictError extends Error {}
+/** mod: dane moda, który ma wymaganie; other: dane moda, z którym się kłóci. */
+class ConflictError extends Error {
+  constructor(message, mod, other = null) {
+    super(message);
+    this.mod = mod;
+    this.other = other;
+  }
+}
 
 class ModManager {
   constructor({ root, modsDir, bundledDir }) {
@@ -152,6 +162,7 @@ class ModManager {
           icon: m?.icon ?? null,
           source: bundled ? 'bundled' : m ? 'modrinth' : 'manual',
           required: bundled || m?.id === FABRIC_API_ID,
+          pack: Boolean(m?.pack || index.pack?.jars.includes(file)),
         };
       })
       .sort((a, b) => b.required - a.required || a.title.localeCompare(b.title, 'pl'));
@@ -275,7 +286,7 @@ class ModManager {
         }
         const key = version.project_id; // id mogło być skrótem (slug)
         if (plan.has(key)) return;
-        const file = version.files.find((f) => f.primary) || version.files[0];
+        const file = primaryFile(version);
         if (new URL(file.url).protocol !== 'https:') throw new Error(t('Nieprawidłowy adres moda'));
         if (!file.hashes?.sha512) throw new Error(`Brak sumy kontrolnej moda ${file.filename}`);
         const name = safeJarName(file.filename);
@@ -392,7 +403,7 @@ class ModManager {
         const text = [].concat(range).join(t(' lub '));
         if (modId === 'minecraft') {
           if (isNew.has(mod) && !versionMatches(MC_VERSION, range)) {
-            throw new ConflictError(t('{mod} jest na Minecrafta {range}, a DayClient działa na {version}', { mod: mod.name, range: text, version: MC_VERSION }));
+            throw new ConflictError(t('{mod} jest na Minecrafta {range}, a DayClient działa na {version}', { mod: mod.name, range: text, version: MC_VERSION }), mod);
           }
           continue;
         }
@@ -401,20 +412,20 @@ class ModManager {
         if (!provider) {
           if (isNew.has(mod)) warnings.push(t('{mod} wymaga moda {id}, którego nie udało się znaleźć. Dodaj go ręcznie.', { mod: mod.name, id: modId }));
         } else if ((isNew.has(mod) || isNew.has(provider)) && !versionMatches(provider.provided.get(modId), range)) {
-          throw new ConflictError(t('{mod} wymaga {other} w wersji {range}, a dostępna jest {version}', { mod: mod.name, other: provider.name, range: text, version: provider.provided.get(modId) }));
+          throw new ConflictError(t('{mod} wymaga {other} w wersji {range}, a dostępna jest {version}', { mod: mod.name, other: provider.name, range: text, version: provider.provided.get(modId) }), mod, provider);
         }
       }
       for (const [modId, range] of Object.entries(mod.breaks)) {
         const other = all.find((m) => m !== mod && m.provided.has(modId));
         if (other && (isNew.has(mod) || isNew.has(other)) && versionMatches(other.provided.get(modId), range)) {
-          throw new ConflictError(t('{mod} nie działa razem z {other}', { mod: mod.name, other: other.name }));
+          throw new ConflictError(t('{mod} nie działa razem z {other}', { mod: mod.name, other: other.name }), mod, other);
         }
       }
     }
     return warnings;
   }
 
-  /** Aktualizuje mody z Modrinth. `held` to te, których nowa wersja kłóci się z innymi modami. */
+  /** Aktualizuje mody z Modrinth. Mody z modpacka zmieniają się tylko razem z nim. `held` to te, których nowa wersja kłóci się z innymi modami. */
   updateAll() {
     return this.locked(async () => {
       const index = await this.readIndex();
@@ -423,7 +434,7 @@ class ModManager {
       const held = [];
       for (const id of Object.keys(index.mods)) {
         const mod = index.mods[id];
-        if (!mod || !present.has(mod.file)) continue;
+        if (!mod || mod.pack || !present.has(mod.file)) continue;
         const latest = await latestVersion(id);
         if (!latest || latest.id === mod.versionId) continue;
         try {
@@ -470,4 +481,4 @@ class ModManager {
   }
 }
 
-module.exports = { ModManager, search, pickVersion, safeJarName, FABRIC_API_ID, PAGE_SIZE };
+module.exports = { ModManager, ConflictError, search, pickVersion, latestVersion, primaryFile, safeJarName, API, BUILTIN, FABRIC_API_ID, PAGE_SIZE };
