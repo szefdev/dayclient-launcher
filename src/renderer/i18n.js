@@ -28,9 +28,8 @@ const EN = {
   'Wersja {version} jest gotowa. Zainstaluje się po zamknięciu gry lub launchera.': 'Version {version} is ready. It will install when you close the game or the launcher.',
   'Aktualizuję do wersji {version}. Launcher zaraz uruchomi się ponownie.': 'Updating to version {version}. The launcher will restart in a moment.',
 
-  // Lobby i znajomi
+  // Lobby
   'Lobby': 'Lobby',
-  'Znajomi': 'Friends',
   'Wybierz to konto': 'Use this account',
   'Poza': 'Pose',
   'Stoi': 'Stand',
