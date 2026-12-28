@@ -83,6 +83,7 @@ function renderPlay() {
   }[phase] || '';
   for (const id of ['repair', 'dir-change', 'dir-default']) $(id).disabled = !idle;
   Scene.pause(phase === 'running');
+  Stage.pause(phase === 'running');
 }
 
 /** Zwraca false, gdy gracz zamknął okno logowania. */
@@ -96,10 +97,6 @@ async function login() {
     renderAccount();
   }
 }
-
-// Głowa na czas wczytywania skina i dla graczy bez niego.
-const DEFAULT_HEAD = ['aaaaaaaa', 'aaaaaaaa', 'abbbbbba', 'bbbbbbbb', 'bwebbewb', 'bbbccbbb', 'bbddddbb', 'bbbbbbbb'];
-const HEAD_COLORS = { a: '#3d2817', b: '#c68e6f', c: '#a86f52', d: '#7c4634', e: '#3f5fa8', w: '#ffffff' };
 
 /** Głowa gracza wycięta z jego skina: twarz i nakładka z włosami lub czapką. */
 function playerHead(skin) {
@@ -128,6 +125,11 @@ function renderAccount() {
   $('account-add').disabled = loggingIn;
   $('account').popoverTargetElement = account ? $('account-menu') : null;
   if (!account) $('account-menu').hidePopover();
+  for (const id of ['account-previous', 'account-next']) {
+    $(id).hidden = accounts.list.length < 2;
+    $(id).disabled = loggingIn;
+  }
+  renderLobby();
 
   $('account-list').replaceChildren(...accounts.list.map((item) => {
     const current = item.id === accounts.activeId;
@@ -151,6 +153,14 @@ function renderAccount() {
 $('account').onclick = () => {
   if (!active()) act(null, login);
 };
+/** Następne konto na liście albo poprzednie, w kółko. */
+async function switchAccount(step) {
+  const { list } = accounts;
+  const next = list[(list.indexOf(active()) + step + list.length) % list.length];
+  await api.selectAccount(next.id);
+}
+$('account-previous').onclick = () => act($('account-previous'), () => switchAccount(-1));
+$('account-next').onclick = () => act($('account-next'), () => switchAccount(1));
 $('account-add').onclick = () => {
   $('account-menu').hidePopover();
   act(null, login);
@@ -392,12 +402,13 @@ document.querySelector('[data-tab=browse]').addEventListener('click', () => { if
 // --- Ustawienia ---
 const showMemory = () => { $('memory-value').textContent = `${(Number($('memory').value) / 1024).toLocaleString(LOCALE)} GB`; };
 const checked = (name) => document.querySelector(`[name=${name}]:checked`).value;
-const save = () => act(null, () => api.saveSettings({ memoryMb: Number($('memory').value), hideOnLaunch: $('hide').checked, discord: $('discord').checked, theme: checked('theme'), language: checked('language') }));
+const save = () => act(null, () => api.saveSettings({ memoryMb: Number($('memory').value), hideOnLaunch: $('hide').checked, discord: $('discord').checked, theme: checked('theme'), pose: checked('pose'), language: checked('language') }));
 $('memory').oninput = showMemory;
 $('memory').onchange = save;
 $('hide').onchange = save;
 $('discord').onchange = save;
 for (const radio of document.querySelectorAll('[name=theme]')) radio.onchange = () => { Scene.setTheme(radio.value); save(); };
+for (const radio of document.querySelectorAll('[name=pose]')) radio.onchange = () => { renderLobby(); save(); };
 for (const radio of document.querySelectorAll('[name=language]')) radio.onchange = save;
 
 function renderGameDir(gameDir) {
@@ -546,10 +557,11 @@ function renderNewsAdmin() {
   }));
 }
 
-async function confirmRemove(title, name) {
+async function confirmRemove(title, name, button = t('Usuń')) {
   const dialog = $('remove');
   $('remove-title').textContent = title;
   $('remove-name').textContent = name;
+  $('remove-go').textContent = button;
   dialog.returnValue = '';
   dialog.showModal();
   await new Promise((resolve) => { dialog.onclose = resolve; });
@@ -605,11 +617,12 @@ function showPage(name) {
   document.body.dataset.page = name;
   if (name === 'mods') act(null, refreshMods);
   if (name === 'news') refreshNews();
+  if (name === 'friends') openFriends();
 }
 for (const button of document.querySelectorAll('nav [data-page]')) button.onclick = () => showPage(button.dataset.page);
 
 api.on('state', (next) => { state = next; renderPlay(); });
-api.on('accounts', (next) => { accounts = next; renderAccount(); });
+api.on('accounts', (next) => { accounts = next; renderAccount(); accountChanged(); });
 api.on('update', renderUpdate);
 api.on('crash', ({ message, log }) => {
   $('crash-message').textContent = message;
@@ -629,6 +642,7 @@ api.on('crash', ({ message, log }) => {
   $('discord').checked = info.settings.discord;
   $('discord-setting').hidden = !info.discord;
   document.querySelector(`[name=theme][value=${info.settings.theme}]`).checked = true;
+  document.querySelector(`[name=pose][value=${info.settings.pose}]`).checked = true;
   document.querySelector(`[name=language][value=${info.settings.language}]`).checked = true;
   Scene.setTheme(info.settings.theme);
   renderGameDir(info.settings.gameDir);
@@ -637,4 +651,5 @@ api.on('crash', ({ message, log }) => {
   renderUpdate(info.update);
   showPage(query.get('page'));
   refreshNews();
+  startFriends();
 })();
