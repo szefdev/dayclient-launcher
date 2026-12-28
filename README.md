@@ -25,7 +25,7 @@ Kliknij nick pod postacią w lobby, żeby dodać kolejne konto, przełączyć si
 
 ## Lobby
 
-Tłem lobby jest zimowa wioska z Minecrafta, inna o świcie, w dzień, o zmierzchu i w nocy. Stoją w niej zapisane konta, najwyżej pięć.
+Tłem lobby jest wioska nad jeziorem z Minecrafta, inna o świcie, w dzień, o zmierzchu i w nocy. Stoją w niej zapisane konta, najwyżej pięć.
 Kliknięcie postaci z tyłu wybiera jej konto, a kliknięcie wybranej przechodzi do następnego. Wybraną postać można obracać myszą.
 
 Zdjęcia w `src/renderer/world/` zrobiono w grze 1.21.11. Po podmianie na inne ujęcie wpisz jego kamerę do `PHOTO` w `src/renderer/stage.js`.
