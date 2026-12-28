@@ -23,26 +23,12 @@ Podmień plik w `resources/mods/` (musi tam być dokładnie jeden `.jar`) i zró
 
 Kliknij nick pod postacią w lobby, żeby dodać kolejne konto, przełączyć się albo wylogować. Gra uruchamia się na wybranym koncie.
 
-## Lobby, znajomi, czat i rozmowy głosowe
+## Lobby
 
-W lobby stoi skin wybranego konta. Można go obracać myszą i zmieniać mu pozę, a obok stają dwaj dostępni znajomi.
+Tłem lobby jest zimowa wioska z Minecrafta, inna o świcie, w dzień, o zmierzchu i w nocy. Stoją w niej zapisane konta, najwyżej pięć.
+Kliknięcie postaci z tyłu wybiera jej konto, a kliknięcie wybranej przechodzi do następnego. Wybraną postać można obracać myszą.
 
-Znajomi, czat i rozmowy działają bez żadnego serwera DayClient. Launchery łączą się bezpośrednio przez WebRTC, który szyfruje
-czat i głos.
-
-1. Jedna osoba kopiuje swój kod w **Znajomi → Połącz się ze znajomym** i wysyła go drugiej, np. na Discordzie.
-2. Druga wkleja go w tym samym oknie i odsyła kod odpowiedzi.
-3. Pierwsza wkleja odpowiedź. Nick obu stron potwierdza Mojang, tak jak przy wejściu na serwer gry.
-
-- Po zamknięciu launchera trzeba połączyć się od nowa. Znajomi, grupy i historia zostają.
-- Grupą zarządza jej założyciel. Gdy jest połączony z członkami, jego launcher łączy ich też ze sobą, bez kodów.
-- Wiadomość do niepołączonej osoby czeka u nadawcy do następnego połączenia.
-- Lista znajomych i 500 ostatnich wiadomości z rozmowy leżą zaszyfrowane na komputerze gracza, w `chats` w folderze launchera.
-- Kod zawiera adres IP. Znajomi i osoby z grupy, do której gracz dołączył, mogą poznać jego adres.
-- Swój adres launcher sprawdza na publicznych serwerach STUN Google i Cloudflare.
-- Nie ma serwera pośredniczącego (TURN), więc w części sieci, np. komórkowych, połączenie się nie uda.
-
-Wersja 1.8 używała `friends.php` na dayclient.eu. Można usunąć z hostingu ten plik i folder `friends-data`.
+Zdjęcia w `src/renderer/world/` zrobiono w grze 1.21.11. Po podmianie na inne ujęcie wpisz jego kamerę do `PHOTO` w `src/renderer/stage.js`.
 
 ## Mody
 
@@ -86,14 +72,13 @@ node scripts/smoke.js /tmp/test   # prawdziwy start gry w trybie demo
 - `src/main/mods.js` obsługuje mody i Modrinth
 - `src/main/jar.js` czyta wymagania zapisane w pliku moda
 - `src/main/github.js` zapisuje w repozytorium treści z panelu admina
-- `src/main/friends.js` łączy się z serwerem znajomych, a `server/friends.php` to ten serwer
+- `src/main/skins.js` pobiera skiny do lobby
 - `src/main/news.js` obsługuje aktualności
 - `src/main/discord.js` wysyła status do Discorda
 - `src/main/place.js` rozpoznaje, gdzie jest gracz
 - `src/main/launchers.js` znajduje instancje innych launcherów
 - `src/main/relocate.js` przenosi pliki gry do innego folderu
 - `src/renderer/stage.js` rysuje postacie w lobby
-- `src/renderer/friends.js` to okno znajomych, czatu i grup
 - `src/renderer/scene.js` rysuje tło z porą dnia
 - `src/main/accounts.js` pamięta zapisane konta
 - `src/main/auth.js` obsługuje logowanie Microsoft
