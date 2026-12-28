@@ -116,6 +116,11 @@
     <section id="page-mods" hidden>
       <header>
         <h2>Mody</h2>
+        <div class="choice" role="radiogroup" aria-label="Rodzaj dodatków">
+          <label><input type="radio" name="kind" value="mod" checked><span>Mody</span></label>
+          <label><input type="radio" name="kind" value="resourcepack"><span>Resource packi</span></label>
+          <label><input type="radio" name="kind" value="modpack"><span>Modpacki</span></label>
+        </div>
         <div class="tabs">
           <button data-tab="installed" aria-pressed="true">Zainstalowane <span id="mods-count"></span></button>
           <button data-tab="browse" aria-pressed="false">Dodaj z Modrinth</button>
@@ -123,8 +128,8 @@
       </header>
       <div id="tab-installed">
         <div class="tools">
-          <button id="mods-update"><svg><use href="#i-refresh-cw"/></svg>Aktualizuj mody</button>
-          <button id="mods-add"><svg><use href="#i-file-plus"/></svg>Dodaj plik .jar</button>
+          <button id="mods-update"><svg><use href="#i-refresh-cw"/></svg><span>Aktualizuj</span></button>
+          <button id="mods-add"><svg><use href="#i-file-plus"/></svg><span id="mods-add-label">Dodaj plik .jar</span></button>
           <button id="mods-import"><svg><use href="#i-import"/></svg>Przenieś z innego launchera</button>
           <button id="mods-folder"><svg><use href="#i-folder-open"/></svg>Otwórz folder</button>
         </div>
@@ -251,6 +256,15 @@
         <button id="unlock-cancel" type="button">Anuluj</button>
         <button class="primary">Otwórz</button>
       </div>
+    </form>
+  </dialog>
+
+  <dialog id="modpack">
+    <h2 id="modpack-title"></h2>
+    <p id="modpack-text"></p>
+    <form method="dialog" class="row">
+      <button>Anuluj</button>
+      <button id="modpack-go" class="primary" value="go"></button>
     </form>
   </dialog>
 

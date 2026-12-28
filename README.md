@@ -3,6 +3,9 @@
 Launcher Minecrafta 1.21.11 (Fabric) z modem DayClient. Sam pobiera Javę, grę, Fabric i Fabric API.
 Do gry potrzebne jest konto Microsoft z kupionym Minecraftem Java.
 
+W zakładce **Mody** można dodawać z Modrinth mody, resource packi i modpacki. Modpack jest jeden naraz, a jego usunięcie
+przywraca mody i pliki gracza sprzed instalacji.
+
 ## Nowa wersja z plikiem exe
 
 1. Na GitHubie wejdź w **Releases → Draft a new release**.

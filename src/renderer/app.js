@@ -13,6 +13,9 @@ let accounts = { activeId: null, list: [] };
 const active = () => accounts.list.find((a) => a.id === accounts.activeId);
 let state = { phase: 'idle' };
 let installed = [];
+let resources = [];
+let modpack = null;
+let kind = 'mod'; // mod | resourcepack | modpack
 let hits = [];
 let searchId = 0;
 let loggingIn = false;
@@ -211,59 +214,106 @@ $('play').onclick = () => act(null, async () => {
 
 // --- Mody ---
 async function refreshMods() {
-  installed = await api.modsList();
+  [installed, resources, modpack] = await Promise.all([api.modsList(), api.resourcesList(), api.modpackCurrent()]);
   renderInstalled();
   renderResults();
 }
 
+/** Teksty i polecenia zależne od tego, co gracz właśnie przegląda. */
+const KINDS = {
+  mod: {
+    items: () => installed, toggle: (...args) => api.modsToggle(...args), remove: (file) => api.modsRemove(file),
+    install: (id) => api.modsInstall(id), update: () => api.modsUpdate(), addFile: () => api.modsAddFile(),
+    fileLabel: 'Dodaj plik .jar', folder: 'mods', placeholder: 'Nazwa moda, np. Sodium',
+    empty: 'DayClient i Fabric API dodadzą się same przy pierwszym uruchomieniu gry.', current: 'Wszystkie mody są aktualne',
+  },
+  resourcepack: {
+    items: () => resources, toggle: (...args) => api.resourcesToggle(...args), remove: (file) => api.resourcesRemove(file),
+    install: (id) => api.resourcesInstall(id), update: () => api.resourcesUpdate(), addFile: () => api.resourcesAddFile(),
+    fileLabel: 'Dodaj plik .zip', folder: 'resourcepacks', placeholder: 'Nazwa resource packa, np. Fresh Animations',
+    empty: 'Nie masz jeszcze resource packów. Znajdziesz je w zakładce Dodaj z Modrinth.', current: 'Wszystkie resource packi są aktualne',
+  },
+  modpack: {
+    items: () => (modpack ? [modpack] : []), placeholder: 'Nazwa modpacka, np. Fabulously Optimized',
+    empty: 'Nie masz jeszcze modpacka. Znajdziesz go w zakładce Dodaj z Modrinth.', current: 'Modpack jest aktualny',
+  },
+};
+
+function showKind(next) {
+  kind = next;
+  const { fileLabel, placeholder, folder } = KINDS[kind];
+  $('mods-add').hidden = !fileLabel;
+  $('mods-add-label').textContent = t(fileLabel);
+  $('mods-folder').hidden = !folder;
+  $('mods-import').hidden = kind !== 'mod';
+  $('query').placeholder = t(placeholder);
+  $('query').value = '';
+  hits = [];
+  renderInstalled();
+  if ($('tab-browse').hidden) renderResults();
+  else runSearch();
+}
+
 function renderInstalled() {
-  const rows = installed.map((mod) => {
+  const rows = KINDS[kind].items().map((mod) => {
     const actions = el('div', { className: 'actions' });
-    if (mod.required) {
+    if (kind === 'modpack') {
+      const remove = el('button', { className: 'icon', title: t('Usuń'), ariaLabel: t('Usuń {name}', { name: mod.title }) }, icon('trash-2'));
+      remove.onclick = () => act(remove, removeModpack);
+      actions.append(remove);
+    } else if (mod.required) {
       actions.append(el('span', { className: 'required', textContent: t('Wymagany') }));
     } else {
       const toggle = el('input', { type: 'checkbox', className: 'switch', checked: mod.enabled, ariaLabel: t('Włącz {name}', { name: mod.title }) });
       toggle.onchange = () => act(toggle, async () => {
         try {
-          await api.modsToggle(mod.file, toggle.checked);
+          await KINDS[kind].toggle(mod.file, toggle.checked);
         } finally {
           await refreshMods();
         }
       });
       const remove = el('button', { className: 'icon', title: t('Usuń'), ariaLabel: t('Usuń {name}', { name: mod.title }) }, icon('trash-2'));
-      remove.onclick = () => act(remove, async () => { await api.modsRemove(mod.file); await refreshMods(); toast(t('Usunięto: {name}', { name: mod.title })); });
+      remove.onclick = () => act(remove, async () => { await KINDS[kind].remove(mod.file); await refreshMods(); toast(t('Usunięto: {name}', { name: mod.title })); });
       actions.append(toggle, remove);
     }
-    const detail = [mod.version, mod.source === 'manual' && t('dodany ręcznie'), !mod.enabled && t('wyłączony')].filter(Boolean).join(', ');
-    return el('li', { className: mod.enabled ? '' : 'off' },
+    const detail = [mod.version, mod.pack ? t('z modpacka') : mod.source === 'manual' && t('dodany ręcznie'), mod.enabled === false && t('wyłączony')].filter(Boolean).join(', ');
+    return el('li', { className: mod.enabled === false ? 'off' : '' },
       modIcon(mod.source === 'bundled' ? null : mod.icon),
       el('div', { className: 'info' }, el('b', { textContent: mod.title }), el('p', { textContent: detail })),
       actions);
   });
-  if (!rows.length) rows.push(el('li', { className: 'empty', textContent: t('DayClient i Fabric API dodadzą się same przy pierwszym uruchomieniu gry.') }));
-  $('mods-count').textContent = installed.length || '';
+  if (!rows.length) rows.push(el('li', { className: 'empty', textContent: t(KINDS[kind].empty) }));
+  $('mods-count').textContent = KINDS[kind].items().length || '';
+  $('mods-update').hidden = kind !== 'mod' && !KINDS[kind].items().length;
   $('installed').replaceChildren(...rows);
 }
 
 function renderResults(message) {
-  const have = new Set(installed.map((m) => m.id));
+  const have = new Set(KINDS[kind].items().map((m) => m.id));
+  const type = kind; // instalacja kończy się czasem już po przejściu na inną listę
   const rows = hits.map((hit) => {
     const done = have.has(hit.id);
     const busy = installing.has(hit.id);
-    const add = el('button', { textContent: done ? t('Dodany') : busy ? t('Dodaję…') : t('Dodaj'), disabled: done || busy });
+    const add = el('button', { textContent: done ? t('Dodany') : busy ? busyText() : t('Dodaj'), disabled: done || busy });
     if (!done) add.className = 'primary';
     add.onclick = () => act(null, async () => {
+      if (type === 'modpack' && modpack && !(await confirmModpack({
+        title: t('Zamienić modpack?'),
+        text: t('{name} zastąpi modpack {old}. Twoje światy, ustawienia i własne mody zostaną.', { name: hit.title, old: modpack.title }),
+        go: t('Zamień'),
+      }))) return;
       installing.add(hit.id);
       renderResults();
       try {
-        toastAdded(await api.modsInstall(hit.id));
+        if (type === 'modpack') showModpackResult(await api.modpackInstall(hit.id));
+        else toastAdded(await KINDS[type].install(hit.id));
       } finally {
         installing.delete(hit.id);
         await refreshMods();
       }
     });
     const page = el('button', { textContent: t('Opis'), title: t('Otwórz na modrinth.com') });
-    page.onclick = () => act(null, () => api.openModPage(hit.slug));
+    page.onclick = () => act(null, () => api.openModPage(hit.slug, type));
     return el('li', {},
       modIcon(hit.icon),
       el('div', { className: 'info' },
@@ -285,7 +335,7 @@ async function runSearch(more = false) {
   }
   $('more').hidden = true;
   try {
-    const result = await api.modsSearch({ query: $('query').value.trim(), sort: $('sort').value, offset });
+    const result = await api.modsSearch({ type: kind, query: $('query').value.trim(), sort: $('sort').value, offset });
     if (id !== searchId) return;
     hits = hits.concat(result.hits);
     renderResults();
@@ -293,7 +343,7 @@ async function runSearch(more = false) {
   } catch (e) {
     if (id !== searchId) return;
     if (more) $('more').hidden = false;
-    else renderResults(t('Nie udało się pobrać listy modów.'));
+    else renderResults(t('Nie udało się pobrać listy z Modrinth.'));
     toast(e.message, true);
   }
 }
@@ -301,15 +351,50 @@ async function runSearch(more = false) {
 $('search').onsubmit = (e) => { e.preventDefault(); runSearch(); };
 $('sort').onchange = () => runSearch();
 $('more').onclick = () => runSearch(true);
-$('mods-folder').onclick = () => act(null, () => api.openFolder('mods'));
+$('mods-folder').onclick = () => act(null, () => api.openFolder(KINDS[kind].folder));
 $('mods-add').onclick = () => act($('mods-add'), async () => {
   try {
-    const result = await api.modsAddFile();
+    const result = await KINDS[kind].addFile();
     if (result.added.length) toastAdded(result);
   } finally {
     await refreshMods();
   }
 });
+
+// --- Modpacki ---
+/** Podczas instalowania modpacka przycisk pokazuje postęp. */
+const busyText = () => (kind === 'modpack' && state.percent != null ? `${Math.floor(state.percent)}%` : t('Dodaję…'));
+
+function confirmModpack({ title, text, go }) {
+  $('modpack-title').textContent = title;
+  $('modpack-text').textContent = text;
+  $('modpack-go').textContent = go;
+  $('modpack').returnValue = '';
+  $('modpack').showModal();
+  return new Promise((resolve) => { $('modpack').onclose = () => resolve($('modpack').returnValue === 'go'); });
+}
+
+/** Pominięte mody gracz powinien zobaczyć spokojnie, a nie w znikającym powiadomieniu. */
+function showModpackResult({ title, skipped }) {
+  if (!skipped.length) return toast(t('Modpack {name} jest gotowy', { name: title }));
+  showImport({
+    title: t('Modpack {name} jest gotowy', { name: title }),
+    text: t('Te mody zostały pominięte, bo gra by się z nimi nie uruchomiła:'),
+    rows: skipped.map((mod) => el('li', {}, el('span', {}, el('strong', { textContent: mod.title }), el('small', { textContent: mod.reason })))),
+  });
+}
+
+async function removeModpack() {
+  if (!(await confirmModpack({
+    title: t('Usunąć modpack?'),
+    text: t('Znikną mody z modpacka {name}. Twoje światy, ustawienia i własne mody zostaną.', { name: modpack.title }),
+    go: t('Usuń'),
+  }))) return;
+  const { title } = await api.modpackRemove();
+  await refreshMods();
+  toast(t('Usunięto: {name}', { name: title }));
+}
+
 // --- Przenoszenie modów z innych launcherów ---
 let importDir = null;
 let importing = false;
@@ -408,11 +493,20 @@ $('import-folder').onclick = () => act($('import-folder'), async () => {
 $('mods-import').onclick = () => act($('mods-import'), chooseInstance);
 
 $('mods-update').onclick = () => act($('mods-update'), async () => {
-  const { updated, held } = await api.modsUpdate();
-  const text = updated.length ? t('Zaktualizowano: {mods}', { mods: updated.join(', ') }) : t('Wszystkie mody są aktualne');
+  const type = kind;
+  if (type === 'modpack') {
+    const result = await api.modpackUpdate();
+    if (result) showModpackResult(result);
+    else toast(t(KINDS.modpack.current));
+    return refreshMods();
+  }
+  const { updated, held } = await KINDS[type].update();
+  const text = updated.length ? t('Zaktualizowano: {mods}', { mods: updated.join(', ') }) : t(KINDS[type].current);
   toast(held.length ? `${text}. ${t('Bez zmian, bo nowa wersja nie pasuje do innych modów: {mods}', { mods: held.join(', ') })}` : text);
   await refreshMods();
 });
+
+for (const input of document.querySelectorAll('[name=kind]')) input.onchange = () => showKind(input.value);
 
 for (const tabs of document.querySelectorAll('.tabs')) {
   const buttons = tabs.querySelectorAll('[data-tab]');
@@ -644,7 +738,11 @@ function showPage(name) {
 }
 for (const button of document.querySelectorAll('nav [data-page]')) button.onclick = () => showPage(button.dataset.page);
 
-api.on('state', (next) => { state = next; renderPlay(); });
+api.on('state', (next) => {
+  state = next;
+  renderPlay();
+  if (kind === 'modpack' && installing.size) renderResults();
+});
 api.on('accounts', (next) => { accounts = next; renderAccount(); });
 api.on('update', renderUpdate);
 api.on('crash', ({ message, log }) => {
