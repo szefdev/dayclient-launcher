@@ -16,7 +16,7 @@ const { News } = require('./news');
 const { findInstances, modsFolder } = require('./launchers');
 const { createPlaceTracker } = require('./place');
 const discord = require('./discord');
-const { Friends } = require('./friends');
+const { Skins } = require('./skins');
 const { t, setLanguage, LANGUAGES } = require('../renderer/i18n');
 
 const ICON = path.join(__dirname, '../renderer/icon.png');
@@ -41,8 +41,7 @@ const maxMemory = Math.max(2048, Math.floor(os.totalmem() / 1024 / 1024 / 512) *
 let window = null;
 let accounts = new Accounts();
 const THEMES = ['auto', 'dawn', 'day', 'dusk', 'night'];
-const POSES = ['stand', 'wave', 'hero', 'arms', 'sit'];
-let settings = { memoryMb: game.defaultMemoryMb(), hideOnLaunch: true, discord: true, theme: 'auto', pose: 'stand', language: 'pl', gameDir: ROOT };
+let settings = { memoryMb: game.defaultMemoryMb(), hideOnLaunch: true, discord: true, theme: 'auto', language: 'pl', gameDir: ROOT };
 let state = { phase: 'idle' }; // idle | preparing | starting | running
 let working = 0; // trwające polecenia z okna, np. logowanie albo instalacja moda
 let updater = null;
@@ -50,12 +49,7 @@ const discordStatus = discord.createDiscord();
 let place = { kind: 'menu' }; // gdzie jest gracz, gdy gra działa
 let placeSince = Date.now();
 let placeKey = '';
-const friends = new Friends({
-  request: download.request,
-  getAccount: () => freshActive(),
-  // Tylko do pracy nad kodem: własny serwer znajomych i udawany serwer Mojang.
-  ...(app.isPackaged ? {} : { api: process.env.DAYCLIENT_FRIENDS_API, mojang: process.env.DAYCLIENT_JOIN_API }),
-});
+const skins = new Skins(download.request);
 const github = new GitHub();
 const news = new News(github);
 let admin = false; // czy podano hasło do panelu admina
@@ -121,7 +115,6 @@ function applySettings(input) {
   if (typeof input.hideOnLaunch === 'boolean') settings.hideOnLaunch = input.hideOnLaunch;
   if (typeof input.discord === 'boolean') settings.discord = input.discord;
   if (THEMES.includes(input.theme)) settings.theme = input.theme;
-  if (POSES.includes(input.pose)) settings.pose = input.pose;
   if (LANGUAGES.includes(input.language)) settings.language = input.language;
   setLanguage(settings.language);
 }
@@ -378,7 +371,6 @@ const handlers = {
   logout: async (id) => {
     accounts.remove(id);
     await saveAccounts();
-    friends.forget(id);
   },
   selectAccount,
   play,
@@ -419,9 +411,7 @@ const handlers = {
     return result;
   }),
   newsList: () => news.list(),
-  friendsSync: () => friends.sync(state.phase === 'running' ? 'game' : 'launcher', settings.pose),
-  friendsRun: (action, input) => friends.run(String(action), input || {}),
-  skin: (url) => friends.skin(String(url)),
+  skin: (url) => skins.get(String(url)),
   openShop: () => shell.openExternal('https://dayclient.eu/shop'),
   adminUnlock: async (password) => {
     if (!checkPassword(password)) throw new Error(t('Złe hasło.'));

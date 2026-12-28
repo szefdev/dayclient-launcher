@@ -7,7 +7,7 @@ const { EN, setLanguage, t } = require('../src/renderer/i18n');
 
 const SRC = path.join(__dirname, '../src');
 const read = (file) => fs.readFileSync(path.join(SRC, file), 'utf8');
-const scripts = [...fs.readdirSync(path.join(SRC, 'main')).map((f) => `main/${f}`), 'renderer/app.js', 'renderer/friends.js', 'renderer/stage.js', 'renderer/scene.js'];
+const scripts = [...fs.readdirSync(path.join(SRC, 'main')).map((f) => `main/${f}`), 'renderer/app.js', 'renderer/stage.js', 'renderer/scene.js'];
 const POLISH = /[ąćęłńóśźż]/i;
 const STRING = /'((?:[^'\\\n]|\\.)*)'|`((?:[^`\\\n]|\\.)*)`/g;
 

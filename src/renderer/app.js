@@ -125,10 +125,6 @@ function renderAccount() {
   $('account-add').disabled = loggingIn;
   $('account').popoverTargetElement = account ? $('account-menu') : null;
   if (!account) $('account-menu').hidePopover();
-  for (const id of ['account-previous', 'account-next']) {
-    $(id).hidden = accounts.list.length < 2;
-    $(id).disabled = loggingIn;
-  }
   renderLobby();
 
   $('account-list').replaceChildren(...accounts.list.map((item) => {
@@ -140,8 +136,7 @@ function renderAccount() {
     if (current) choose.setAttribute('aria-current', 'true');
     choose.onclick = () => act(null, async () => {
       $('account-menu').hidePopover();
-      if (!current) await api.selectAccount(item.id);
-      if (item.expired) await login();
+      await chooseAccount(item);
     });
     const out = el('button', { className: 'icon', title: t('Wyloguj'), ariaLabel: t('Wyloguj {name}', { name: item.name }) }, icon('log-out'));
     out.onclick = () => act(out, () => api.logout(item.id));
@@ -153,14 +148,47 @@ function renderAccount() {
 $('account').onclick = () => {
   if (!active()) act(null, login);
 };
-/** Następne konto na liście albo poprzednie, w kółko. */
-async function switchAccount(step) {
-  const { list } = accounts;
-  const next = list[(list.indexOf(active()) + step + list.length) % list.length];
-  await api.selectAccount(next.id);
+async function chooseAccount(account) {
+  if (account.id !== accounts.activeId) await api.selectAccount(account.id);
+  if (account.expired) await login();
 }
-$('account-previous').onclick = () => act($('account-previous'), () => switchAccount(-1));
-$('account-next').onclick = () => act($('account-next'), () => switchAccount(1));
+
+// --- Lobby ---
+/** Wybrane konto stoi z przodu, pozostałe za nim. Więcej kont, niż się mieści, jest w menu pod nickiem. */
+const lobbyAccounts = () => (active() ? [active(), ...accounts.list.filter((a) => a.id !== accounts.activeId)] : []).slice(0, Stage.SPOTS);
+
+function renderLobby() {
+  const shown = lobbyAccounts();
+  const people = shown.length ? shown : [{ id: '', skin: null }];
+  Stage.setPeople(people.map(({ id, skin }) => ({ id, skin })));
+  const names = shown.slice(1).map((account) => {
+    const button = el('button', { title: t('Wybierz to konto'), disabled: loggingIn }, el('span', { textContent: account.name }));
+    button.onclick = () => act(null, () => chooseAccount(account));
+    return button;
+  });
+  const add = el('button', { className: 'add icon', title: t('Dodaj konto'), ariaLabel: t('Dodaj konto'), disabled: loggingIn }, icon('plus'));
+  add.onclick = () => act(null, login);
+  $('people').replaceChildren(...names, ...(shown.length && shown.length < Stage.SPOTS ? [add] : []));
+}
+
+Stage.onLayout((people, free) => {
+  const put = (node, x, y, up) => { node.style.translate = `calc(${x.toFixed(1)}px - 50%) calc(${y.toFixed(1)}px - ${up}%)`; };
+  const nodes = [...$('people').children];
+  people.slice(1).forEach(({ head }, i) => { if (nodes[i]) put(nodes[i], head.x, head.y, 100); });
+  const add = $('people').querySelector('.add');
+  if (add && free) put(add, free.head.x, (free.head.y + free.feet.y) / 2, 50);
+});
+
+/** Klik w postać z tyłu wybiera jej konto, a klik w wybraną przechodzi do następnego. */
+Stage.onPick((index) => {
+  if (loggingIn) return;
+  const { list } = accounts;
+  if (!active()) act(null, login);
+  else if (index > 0) act(null, () => chooseAccount(lobbyAccounts()[index]));
+  else if (list.length > 1) act(null, () => chooseAccount(list[(list.indexOf(active()) + 1) % list.length]));
+  else $('account-menu').showPopover();
+});
+
 $('account-add').onclick = () => {
   $('account-menu').hidePopover();
   act(null, login);
@@ -402,13 +430,12 @@ document.querySelector('[data-tab=browse]').addEventListener('click', () => { if
 // --- Ustawienia ---
 const showMemory = () => { $('memory-value').textContent = `${(Number($('memory').value) / 1024).toLocaleString(LOCALE)} GB`; };
 const checked = (name) => document.querySelector(`[name=${name}]:checked`).value;
-const save = () => act(null, () => api.saveSettings({ memoryMb: Number($('memory').value), hideOnLaunch: $('hide').checked, discord: $('discord').checked, theme: checked('theme'), pose: checked('pose'), language: checked('language') }));
+const save = () => act(null, () => api.saveSettings({ memoryMb: Number($('memory').value), hideOnLaunch: $('hide').checked, discord: $('discord').checked, theme: checked('theme'), language: checked('language') }));
 $('memory').oninput = showMemory;
 $('memory').onchange = save;
 $('hide').onchange = save;
 $('discord').onchange = save;
 for (const radio of document.querySelectorAll('[name=theme]')) radio.onchange = () => { Scene.setTheme(radio.value); save(); };
-for (const radio of document.querySelectorAll('[name=pose]')) radio.onchange = () => { renderLobby(); save(); };
 for (const radio of document.querySelectorAll('[name=language]')) radio.onchange = save;
 
 function renderGameDir(gameDir) {
@@ -557,11 +584,10 @@ function renderNewsAdmin() {
   }));
 }
 
-async function confirmRemove(title, name, button = t('Usuń')) {
+async function confirmRemove(title, name) {
   const dialog = $('remove');
   $('remove-title').textContent = title;
   $('remove-name').textContent = name;
-  $('remove-go').textContent = button;
   dialog.returnValue = '';
   dialog.showModal();
   await new Promise((resolve) => { dialog.onclose = resolve; });
@@ -617,12 +643,11 @@ function showPage(name) {
   document.body.dataset.page = name;
   if (name === 'mods') act(null, refreshMods);
   if (name === 'news') refreshNews();
-  if (name === 'friends') openFriends();
 }
 for (const button of document.querySelectorAll('nav [data-page]')) button.onclick = () => showPage(button.dataset.page);
 
 api.on('state', (next) => { state = next; renderPlay(); });
-api.on('accounts', (next) => { accounts = next; renderAccount(); accountChanged(); });
+api.on('accounts', (next) => { accounts = next; renderAccount(); });
 api.on('update', renderUpdate);
 api.on('crash', ({ message, log }) => {
   $('crash-message').textContent = message;
@@ -642,7 +667,6 @@ api.on('crash', ({ message, log }) => {
   $('discord').checked = info.settings.discord;
   $('discord-setting').hidden = !info.discord;
   document.querySelector(`[name=theme][value=${info.settings.theme}]`).checked = true;
-  document.querySelector(`[name=pose][value=${info.settings.pose}]`).checked = true;
   document.querySelector(`[name=language][value=${info.settings.language}]`).checked = true;
   Scene.setTheme(info.settings.theme);
   renderGameDir(info.settings.gameDir);
@@ -651,5 +675,4 @@ api.on('crash', ({ message, log }) => {
   renderUpdate(info.update);
   showPage(query.get('page'));
   refreshNews();
-  startFriends();
 })();
