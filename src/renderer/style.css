@@ -90,9 +90,8 @@ section { height: 100%; }
 /* Okno za przyciskami przepuszcza kliknięcia do postaci. */
 body[data-page=play] main, #page-play { pointer-events: none; }
 #page-play > *, #lobby > * { pointer-events: auto; }
-#lobby { position: absolute; inset: 0 0 0 340px; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 12px; padding-bottom: 18px; }
+#lobby { position: absolute; inset: 0 0 0 340px; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; padding-bottom: 40px; }
 #page-play > #lobby { pointer-events: none; }
-#poses { background: color-mix(in srgb, var(--deep) 62%, transparent); }
 
 #account { anchor-name: --account; min-height: 52px; background: color-mix(in srgb, var(--deep) 62%, transparent); border-radius: 14px; }
 #account.signed-in { gap: 12px; padding: 6px 14px 6px 6px; }

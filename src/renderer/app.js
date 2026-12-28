@@ -160,7 +160,7 @@ const lobbyAccounts = () => (active() ? [active(), ...accounts.list.filter((a) =
 function renderLobby() {
   const shown = lobbyAccounts();
   const people = shown.length ? shown : [{ id: '', skin: null }];
-  Stage.setPeople(people.map(({ id, skin }, i) => ({ id, skin, pose: i ? 'stand' : checked('pose') })));
+  Stage.setPeople(people.map(({ id, skin }) => ({ id, skin })));
   const names = shown.slice(1).map((account) => {
     const button = el('button', { title: t('Wybierz to konto'), disabled: loggingIn }, el('span', { textContent: account.name }));
     button.onclick = () => act(null, () => chooseAccount(account));
@@ -430,13 +430,12 @@ document.querySelector('[data-tab=browse]').addEventListener('click', () => { if
 // --- Ustawienia ---
 const showMemory = () => { $('memory-value').textContent = `${(Number($('memory').value) / 1024).toLocaleString(LOCALE)} GB`; };
 const checked = (name) => document.querySelector(`[name=${name}]:checked`).value;
-const save = () => act(null, () => api.saveSettings({ memoryMb: Number($('memory').value), hideOnLaunch: $('hide').checked, discord: $('discord').checked, theme: checked('theme'), pose: checked('pose'), language: checked('language') }));
+const save = () => act(null, () => api.saveSettings({ memoryMb: Number($('memory').value), hideOnLaunch: $('hide').checked, discord: $('discord').checked, theme: checked('theme'), language: checked('language') }));
 $('memory').oninput = showMemory;
 $('memory').onchange = save;
 $('hide').onchange = save;
 $('discord').onchange = save;
 for (const radio of document.querySelectorAll('[name=theme]')) radio.onchange = () => { Scene.setTheme(radio.value); save(); };
-for (const radio of document.querySelectorAll('[name=pose]')) radio.onchange = () => { renderLobby(); save(); };
 for (const radio of document.querySelectorAll('[name=language]')) radio.onchange = save;
 
 function renderGameDir(gameDir) {
@@ -668,7 +667,6 @@ api.on('crash', ({ message, log }) => {
   $('discord').checked = info.settings.discord;
   $('discord-setting').hidden = !info.discord;
   document.querySelector(`[name=theme][value=${info.settings.theme}]`).checked = true;
-  document.querySelector(`[name=pose][value=${info.settings.pose}]`).checked = true;
   document.querySelector(`[name=language][value=${info.settings.language}]`).checked = true;
   Scene.setTheme(info.settings.theme);
   renderGameDir(info.settings.gameDir);

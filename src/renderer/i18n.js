@@ -31,12 +31,6 @@ const EN = {
   // Lobby
   'Lobby': 'Lobby',
   'Wybierz to konto': 'Use this account',
-  'Poza': 'Pose',
-  'Stoi': 'Stand',
-  'Macha': 'Wave',
-  'Bohater': 'Hero',
-  'Luz': 'Chill',
-  'Siedzi': 'Sit',
   'Zapisz': 'Save',
   'Utwórz': 'Create',
 

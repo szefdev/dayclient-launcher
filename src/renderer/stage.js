@@ -31,20 +31,14 @@ const Stage = (() => {
   };
 
   /** Kąty stawów [x, y, z] w stopniach. s to powolny oddech od -1 do 1, t to czas w sekundach. */
-  const POSES = {
-    stand: (t, s) => ({ head: [s, 6 * Math.sin(t * 0.5), 0], armR: [3 * s, 0, -4 - s], armL: [-3 * s, 0, 4 + s] }),
-    wave: (t, s) => ({ head: [-3, 5, 5], armR: [0, 0, -152 + 16 * Math.sin(t * 6)], armL: [-2 * s, 0, 4 + s] }),
-    hero: (t, s) => ({ head: [-5 + s, 0, 0], armR: [22, 0, -38 - s], armL: [22, 0, 38 + s], legR: [0, 0, -7], legL: [0, 0, 7] }),
-    arms: (t, s) => ({ head: [2 + s, -6, 0], armR: [-58 + s, 34, 0], armL: [-50 + s, -34, 0], legR: [0, 0, -3], legL: [0, 0, 3] }),
-    sit: (t, s) => ({ y: -10, head: [s, 8 * Math.sin(t * 0.4), 0], armR: [-32, 0, -6], armL: [-32, 0, 6], legR: [-84, 12, 0], legL: [-84 + 5 * Math.sin(t * 2), -12, 0] }),
-  };
+  const stand = (t, s) => ({ head: [s, 6 * Math.sin(t * 0.5), 0], armR: [3 * s, 0, -4 - s], armL: [-3 * s, 0, 4 + s] });
 
   const canvas = document.getElementById('stage');
   const gl = canvas.getContext('webgl', { alpha: true, antialias: true });
   const still = matchMedia('(prefers-reduced-motion: reduce)');
   const images = new Map(); // adres skina → gotowa tekstura
   const places = new Map(); // id konta → gdzie teraz stoi
-  let people = []; // [{ id, skin, pose }], pierwszy to wybrane konto
+  let people = []; // [{ id, skin }], pierwszy to wybrane konto
   let boxes = []; // gdzie na ekranie są postacie
   let spin = 0;
   let paused = false;
@@ -253,8 +247,8 @@ const Stage = (() => {
 
   function drawPerson(person, place, t, turn) {
     const { tex, slim } = skinFor(person.skin);
-    const angles = (POSES[person.pose] || POSES.stand)(t, Math.sin(t * 1.6));
-    const base = multiply(move(place.x, angles.y || 0, place.z), rotate(0, turn, 0));
+    const angles = stand(t, Math.sin(t * 1.6));
+    const base = multiply(move(place.x, 0, place.z), rotate(0, turn, 0));
     gl.bindTexture(gl.TEXTURE_2D, tex);
     const placed = Object.entries(slim ? narrow : wide).map(([name, meshes]) => {
       const model = multiply(base, multiply(move(...PARTS[name].joint), rotate(...(angles[name] || [0, 0, 0]))));

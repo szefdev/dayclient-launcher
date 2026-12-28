@@ -41,8 +41,7 @@ const maxMemory = Math.max(2048, Math.floor(os.totalmem() / 1024 / 1024 / 512) *
 let window = null;
 let accounts = new Accounts();
 const THEMES = ['auto', 'dawn', 'day', 'dusk', 'night'];
-const POSES = ['stand', 'wave', 'hero', 'arms', 'sit'];
-let settings = { memoryMb: game.defaultMemoryMb(), hideOnLaunch: true, discord: true, theme: 'auto', pose: 'stand', language: 'pl', gameDir: ROOT };
+let settings = { memoryMb: game.defaultMemoryMb(), hideOnLaunch: true, discord: true, theme: 'auto', language: 'pl', gameDir: ROOT };
 let state = { phase: 'idle' }; // idle | preparing | starting | running
 let working = 0; // trwające polecenia z okna, np. logowanie albo instalacja moda
 let updater = null;
@@ -116,7 +115,6 @@ function applySettings(input) {
   if (typeof input.hideOnLaunch === 'boolean') settings.hideOnLaunch = input.hideOnLaunch;
   if (typeof input.discord === 'boolean') settings.discord = input.discord;
   if (THEMES.includes(input.theme)) settings.theme = input.theme;
-  if (POSES.includes(input.pose)) settings.pose = input.pose;
   if (LANGUAGES.includes(input.language)) settings.language = input.language;
   setLanguage(settings.language);
 }
