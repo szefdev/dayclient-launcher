@@ -508,8 +508,6 @@ async function refreshNews() {
   }
 }
 
-$('shop').onclick = () => act(null, () => api.openShop());
-
 // --- Panel admina: F2 + W ---
 let editing = null; // wpis w edycji albo null, gdy powstaje nowy
 let photo = 'keep'; // keep | new | none

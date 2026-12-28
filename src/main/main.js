@@ -412,7 +412,6 @@ const handlers = {
   }),
   newsList: () => news.list(),
   skin: (url) => skins.get(String(url)),
-  openShop: () => shell.openExternal('https://dayclient.eu/shop'),
   adminUnlock: async (password) => {
     if (!checkPassword(password)) throw new Error(t('Złe hasło.'));
     admin = true;
