@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, nativeImage, net, safeStorage, session, shell, dialog, Menu } = require('electron');
+const { app, BrowserWindow, ipcMain, nativeImage, net, Notification, safeStorage, session, shell, dialog, Menu } = require('electron');
 const fsp = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
@@ -17,6 +17,7 @@ const { findInstances, modsFolder } = require('./launchers');
 const { createPlaceTracker } = require('./place');
 const discord = require('./discord');
 const { Friends } = require('./friends');
+const { History } = require('./history');
 const { t, setLanguage, LANGUAGES } = require('../renderer/i18n');
 
 const ICON = path.join(__dirname, '../renderer/icon.png');
@@ -45,6 +46,7 @@ const POSES = ['stand', 'wave', 'hero', 'arms', 'sit'];
 let settings = { memoryMb: game.defaultMemoryMb(), hideOnLaunch: true, discord: true, theme: 'auto', pose: 'stand', language: 'pl', gameDir: ROOT };
 let state = { phase: 'idle' }; // idle | preparing | starting | running
 let working = 0; // trwające polecenia z okna, np. logowanie albo instalacja moda
+let talking = false; // trwa rozmowa głosowa, więc aktualizacja czeka
 let updater = null;
 const discordStatus = discord.createDiscord();
 let place = { kind: 'menu' }; // gdzie jest gracz, gdy gra działa
@@ -56,6 +58,7 @@ const friends = new Friends({
   // Tylko do pracy nad kodem: własny serwer znajomych i udawany serwer Mojang.
   ...(app.isPackaged ? {} : { api: process.env.DAYCLIENT_FRIENDS_API, mojang: process.env.DAYCLIENT_JOIN_API }),
 });
+const history = new History({ folder: path.join(ROOT, 'chats'), cipher: safeStorage, write: writeAtomic });
 const github = new GitHub();
 const news = new News(github);
 let admin = false; // czy podano hasło do panelu admina
@@ -421,6 +424,16 @@ const handlers = {
   newsList: () => news.list(),
   friendsSync: () => friends.sync(state.phase === 'running' ? 'game' : 'launcher', settings.pose),
   friendsRun: (action, input) => friends.run(String(action), input || {}),
+  historyLoad: (id) => history.load(String(id)),
+  historySave: (id, data) => history.save(String(id), data),
+  voiceActive: (active) => { talking = Boolean(active); },
+  /** Ktoś dzwoni, a okno launchera jest schowane za grą albo zminimalizowane. */
+  voiceRing: (text) => {
+    if (window?.isFocused() || !Notification.isSupported()) return;
+    const notification = new Notification({ title: 'DayClient', body: String(text), icon: ICON });
+    notification.on('click', showWindow);
+    notification.show();
+  },
   skin: (url) => friends.skin(String(url)),
   openShop: () => shell.openExternal('https://dayclient.eu/shop'),
   adminUnlock: async (password) => {
@@ -499,7 +512,7 @@ function startUpdater() {
   updater = createUpdater({
     autoUpdater,
     attemptFile: path.join(ROOT, 'update-attempt'),
-    isIdle: () => state.phase === 'idle' && working === 0,
+    isIdle: () => state.phase === 'idle' && working === 0 && !talking,
     onStatus: (next) => {
       update = { ...(next.phase === 'none' ? {} : update), ...next };
       send('update', update);
@@ -510,7 +523,15 @@ function startUpdater() {
 
 /** Zmiana języka wczytuje okno od nowa i wraca na tę samą stronę. */
 function loadPage(page = 'play') {
+  talking = false;
   window?.loadFile(path.join(__dirname, '../renderer/index.html'), { query: { lang: settings.language, page } });
+}
+
+function showWindow() {
+  if (!window) return;
+  window.show();
+  if (window.isMinimized()) window.restore();
+  window.focus();
 }
 
 function createWindow() {
@@ -533,15 +554,15 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on('second-instance', () => {
-    if (!window) return;
-    window.show();
-    if (window.isMinimized()) window.restore();
-    window.focus();
+    showWindow();
   });
   app.whenReady().then(async () => {
     Menu.setApplicationMenu(null);
     download.configure({ fetch: (url, options) => net.fetch(url, options), userAgent: `DayClient-Launcher/${app.getVersion()}` });
-    session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
+    // Jedyne, o co może poprosić okno launchera, to mikrofon do rozmów.
+    session.defaultSession.setPermissionRequestHandler((wc, permission, callback, details) => {
+      callback(wc === window?.webContents && permission === 'media' && details.mediaTypes?.length === 1 && details.mediaTypes[0] === 'audio');
+    });
     await loadState();
     createWindow();
     showOnDiscord();

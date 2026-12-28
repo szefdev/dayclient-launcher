@@ -1,6 +1,7 @@
 <?php
 /**
- * Serwer znajomych launchera DayClient: znajomi, czat i grupy.
+ * Serwer znajomych launchera DayClient: lista znajomych, grupy i nawiązywanie połączeń.
+ * Wiadomości tędy nie idą. Launchery wysyłają je sobie bezpośrednio, a stąd biorą tylko dane do połączenia.
  *
  * Wgraj ten plik na hosting jako /api/friends.php, czyli https://dayclient.eu/api/friends.php.
  * Wymaga PHP 7.4 lub nowszego z pdo_sqlite. Bazę danych zakłada sam w folderze friends-data.
@@ -12,9 +13,9 @@ declare(strict_types=1);
 
 const ONLINE_SECONDS = 90;
 const SESSION_DAYS = 30;
-const MESSAGE_DAYS = 90;
-const MESSAGE_LENGTH = 500;
-const PAGE = 50;
+const SIGNAL_SECONDS = 120;
+const SIGNAL_LENGTH = 16000;
+const MAX_SIGNALS = 200;
 const MAX_FRIENDS = 200;
 const MAX_INVITES = 30;
 const MAX_GROUPS = 20;
@@ -58,9 +59,7 @@ final class Friends
         $this->authenticate($in);
         switch ($action) {
             case 'sync': return $this->sync($in);
-            case 'messages': return $this->messages($in);
-            case 'send': return $this->send($in);
-            case 'read': return $this->read($in);
+            case 'signal': return $this->signal($in);
             case 'invite': return $this->invite($in);
             case 'accept': return $this->accept($in);
             case 'unfriend': return $this->unfriend($in);
@@ -145,10 +144,6 @@ final class Friends
             'UPDATE users SET seen = ?, status = ?, pose = ? WHERE id = ? AND (seen < ? OR status <> ? OR pose <> ?)',
             [time(), $status, $pose, $this->me, time() - 20, $status, $pose]
         );
-        if (random_int(1, 500) === 1) {
-            $this->query('DELETE FROM messages WHERE created < ?', [time() - MESSAGE_DAYS * 86400]);
-        }
-
         $friends = [];
         $rows = $this->all(
             'SELECT u.id, u.name, u.skin, u.pose, u.status, u.seen, c.id AS chat FROM friends f
@@ -158,11 +153,7 @@ final class Friends
             ['me' => $this->me]
         );
         foreach ($rows as $row) {
-            $online = (int) $row['seen'] >= time() - ONLINE_SECONDS;
-            $friends[] = [
-                'id' => $row['id'], 'name' => $row['name'], 'skin' => $row['skin'], 'pose' => $row['pose'],
-                'status' => $online ? $row['status'] : 'offline',
-            ] + $this->chatState((int) $row['chat']);
+            $friends[] = ['pose' => $row['pose'], 'chat' => (int) $row['chat']] + $this->person($row);
         }
 
         $groups = [];
@@ -172,14 +163,19 @@ final class Friends
             [$this->me]
         );
         foreach ($rows as $row) {
-            $groups[] = ['name' => $row['name'], 'owner' => $row['owner'], 'members' => $this->all(
-                'SELECT u.id, u.name, u.skin FROM members m JOIN users u ON u.id = m.user WHERE m.chat = ? ORDER BY u.name COLLATE NOCASE',
+            $members = $this->all(
+                'SELECT u.id, u.name, u.skin, u.status, u.seen FROM members m JOIN users u ON u.id = m.user WHERE m.chat = ? ORDER BY u.name COLLATE NOCASE',
                 [$row['id']]
-            )] + $this->chatState((int) $row['id']);
+            );
+            $groups[] = [
+                'chat' => (int) $row['id'], 'name' => $row['name'], 'owner' => $row['owner'],
+                'members' => array_map([$this, 'person'], $members),
+            ];
         }
 
         return [
             'me' => $this->me,
+            'signals' => $this->takeSignals(),
             'friends' => $friends,
             'groups' => $groups,
             'incoming' => $this->all('SELECT u.id, u.name, u.skin FROM friends f JOIN users u ON u.id = f.sender WHERE f.target = ? AND f.accepted = 0 ORDER BY f.created DESC', [$this->me]),
@@ -188,61 +184,58 @@ final class Friends
         ];
     }
 
-    private function chatState(int $chat): array
+    private function person(array $row): array
     {
-        $member = $this->row('SELECT read_id, joined_id FROM members WHERE chat = ? AND user = ?', [$chat, $this->me]);
-        $visible = 'chat = ? AND id > ? AND user NOT IN (SELECT target FROM blocks WHERE user = ?)';
-        $last = $this->value("SELECT MAX(id) FROM messages WHERE $visible", [$chat, $member['joined_id'], $this->me]);
-        $unread = $this->value(
-            "SELECT COUNT(*) FROM messages WHERE $visible AND user <> ?",
-            [$chat, max((int) $member['read_id'], (int) $member['joined_id']), $this->me, $this->me]
-        );
-        return ['chat' => $chat, 'last' => (int) $last, 'unread' => (int) $unread];
+        $online = (int) $row['seen'] >= time() - ONLINE_SECONDS;
+        return ['id' => $row['id'], 'name' => $row['name'], 'skin' => $row['skin'], 'status' => $online ? $row['status'] : 'offline'];
     }
 
-    // --- Czat ---
+    // --- Nawiązywanie połączeń ---
 
-    private function messages(array $in): array
+    /** Przekazuje dane do bezpośredniego połączenia. Jest w nich adres IP, więc dostają je tylko znajomi i osoby z grup. */
+    private function signal(array $in): array
     {
-        $chat = $this->myChat($in);
-        $before = (int) ($in['before'] ?? 0);
-        $rows = $this->all(
-            'SELECT m.id, m.user, u.name, u.skin, m.text, m.created FROM messages m JOIN users u ON u.id = m.user
-             WHERE m.chat = ? AND m.id > ? AND m.id > ? AND (? = 0 OR m.id < ?)
-             AND m.user NOT IN (SELECT target FROM blocks WHERE user = ?) ORDER BY m.id DESC LIMIT ' . (PAGE + 1),
-            [$chat['id'], $chat['joined_id'], (int) ($in['after'] ?? 0), $before, $before, $this->me]
-        );
-        $more = count($rows) > PAGE;
-        return ['messages' => array_reverse(array_slice($rows, 0, PAGE)), 'more' => $more];
-    }
-
-    private function send(array $in): array
-    {
-        $chat = $this->myChat($in);
-        if ($chat['pair'] !== null && !$this->areFriends($this->me, str_replace($this->me, '', $chat['pair']))) {
+        $to = $this->text($in, 'to', 32);
+        $data = $this->text($in, 'data', SIGNAL_LENGTH);
+        if (!$this->mayConnect($to)) {
             throw new Problem('not_friend', 403);
         }
-        $text = $this->text($in, 'text', MESSAGE_LENGTH);
-        if ($this->value('SELECT COUNT(*) FROM messages WHERE user = ? AND created > ?', [$this->me, time() - 10]) >= 10) {
+        $this->query('DELETE FROM signals WHERE created < ?', [time() - SIGNAL_SECONDS]);
+        if ($this->value('SELECT COUNT(*) FROM signals WHERE sender = ?', [$this->me]) >= MAX_SIGNALS) {
             throw new Problem('slow', 429);
         }
-        $this->query('INSERT INTO messages (chat, user, text, created) VALUES (?, ?, ?, ?)', [$chat['id'], $this->me, $text, time()]);
-        $id = (int) $this->db->lastInsertId();
-        $this->query('UPDATE members SET read_id = ? WHERE chat = ? AND user = ?', [$id, $chat['id'], $this->me]);
-        return ['id' => $id];
+        $this->query('INSERT INTO signals (sender, target, data, created) VALUES (?, ?, ?, ?)', [$this->me, $to, $data, time()]);
+        return [];
     }
 
-    private function read(array $in): array
+    private function takeSignals(): array
     {
-        $chat = $this->myChat($in);
-        $this->query('UPDATE members SET read_id = MAX(read_id, ?) WHERE chat = ? AND user = ?', [(int) ($in['last'] ?? 0), $chat['id'], $this->me]);
-        return [];
+        $rows = $this->all('SELECT id, sender, data FROM signals WHERE target = ? AND created >= ? ORDER BY id', [$this->me, time() - SIGNAL_SECONDS]);
+        $signals = [];
+        foreach ($rows as $row) {
+            $this->query('DELETE FROM signals WHERE id = ?', [(int) $row['id']]);
+            if ($this->mayConnect($row['sender'])) {
+                $signals[] = ['from' => $row['sender'], 'data' => $row['data']];
+            }
+        }
+        return $signals;
+    }
+
+    private function mayConnect(string $other): bool
+    {
+        if ($other === $this->me || $this->value('SELECT 1 FROM blocks WHERE (user = ? AND target = ?) OR (user = ? AND target = ?)', [$this->me, $other, $other, $this->me])) {
+            return false;
+        }
+        return $this->areFriends($this->me, $other) || $this->value(
+            'SELECT 1 FROM members a JOIN members b ON b.chat = a.chat JOIN chats c ON c.id = a.chat WHERE c.pair IS NULL AND a.user = ? AND b.user = ? LIMIT 1',
+            [$this->me, $other]
+        );
     }
 
     private function myChat(array $in): array
     {
         $chat = $this->row(
-            'SELECT c.id, c.pair, c.owner, m.joined_id FROM chats c JOIN members m ON m.chat = c.id WHERE c.id = ? AND m.user = ?',
+            'SELECT c.id, c.pair, c.owner FROM chats c JOIN members m ON m.chat = c.id WHERE c.id = ? AND m.user = ?',
             [(int) ($in['chat'] ?? 0), $this->me]
         );
         if (!$chat) {
@@ -366,11 +359,7 @@ final class Friends
         if ($this->value('SELECT COUNT(*) FROM members WHERE chat = ?', [$chat['id']]) >= MAX_MEMBERS) {
             throw new Problem('too_many');
         }
-        // Nowa osoba widzi tylko wiadomości wysłane po jej dodaniu.
-        $this->query(
-            'INSERT OR IGNORE INTO members (chat, user, joined_id) VALUES (?, ?, (SELECT COALESCE(MAX(id), 0) FROM messages))',
-            [$chat['id'], $friend]
-        );
+        $this->query('INSERT OR IGNORE INTO members (chat, user) VALUES (?, ?)', [$chat['id'], $friend]);
         return [];
     }
 
@@ -382,7 +371,6 @@ final class Friends
         $this->query('DELETE FROM members WHERE chat = ? AND user = ?', [$chat['id'], $user]);
         $next = $this->value('SELECT user FROM members WHERE chat = ? ORDER BY rowid LIMIT 1', [$chat['id']]);
         if (!$next) {
-            $this->query('DELETE FROM messages WHERE chat = ?', [$chat['id']]);
             $this->query('DELETE FROM chats WHERE id = ?', [$chat['id']]);
         } elseif ($user === $chat['owner']) {
             $this->query('UPDATE chats SET owner = ? WHERE id = ?', [$next, $chat['id']]);
@@ -490,7 +478,7 @@ function openDatabase(): PDO
     $db = new PDO("sqlite:$file", null, null, [
         PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC, PDO::ATTR_TIMEOUT => 8,
     ]);
-    if ((int) $db->query('PRAGMA user_version')->fetchColumn() < 1) {
+    if ((int) $db->query('PRAGMA user_version')->fetchColumn() < 2) {
         $db->exec('BEGIN IMMEDIATE');
         $db->exec("
             CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, name TEXT NOT NULL, skin TEXT, pose TEXT NOT NULL DEFAULT 'stand', status TEXT NOT NULL DEFAULT 'launcher', seen INTEGER NOT NULL);
@@ -501,12 +489,12 @@ function openDatabase(): PDO
             CREATE INDEX IF NOT EXISTS friends_target ON friends (target);
             CREATE TABLE IF NOT EXISTS blocks (user TEXT NOT NULL, target TEXT NOT NULL, PRIMARY KEY (user, target));
             CREATE TABLE IF NOT EXISTS chats (id INTEGER PRIMARY KEY AUTOINCREMENT, pair TEXT UNIQUE, name TEXT, owner TEXT);
-            CREATE TABLE IF NOT EXISTS members (chat INTEGER NOT NULL, user TEXT NOT NULL, read_id INTEGER NOT NULL DEFAULT 0, joined_id INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (chat, user));
+            CREATE TABLE IF NOT EXISTS members (chat INTEGER NOT NULL, user TEXT NOT NULL, PRIMARY KEY (chat, user));
             CREATE INDEX IF NOT EXISTS members_user ON members (user);
-            CREATE TABLE IF NOT EXISTS messages (id INTEGER PRIMARY KEY AUTOINCREMENT, chat INTEGER NOT NULL, user TEXT NOT NULL, text TEXT NOT NULL, created INTEGER NOT NULL);
-            CREATE INDEX IF NOT EXISTS messages_chat ON messages (chat, id);
-            CREATE INDEX IF NOT EXISTS messages_user ON messages (user, created);
-            PRAGMA user_version = 1;
+            CREATE TABLE IF NOT EXISTS signals (id INTEGER PRIMARY KEY AUTOINCREMENT, sender TEXT NOT NULL, target TEXT NOT NULL, data TEXT NOT NULL, created INTEGER NOT NULL);
+            CREATE INDEX IF NOT EXISTS signals_target ON signals (target);
+            DROP TABLE IF EXISTS messages; -- pierwsza wersja trzymała tu czat
+            PRAGMA user_version = 2;
         ");
         $db->exec('COMMIT');
     }
@@ -527,7 +515,7 @@ try {
     $db = openDatabase();
     $action = is_array($in) ? ($in['action'] ?? '') : '';
     // Logowanie czeka na Mojang, więc nie może w tym czasie blokować bazy innym.
-    $write = !in_array($action, ['sync', 'messages', 'login', 'challenge'], true);
+    $write = !in_array($action, ['sync', 'login', 'challenge'], true);
     if ($write) {
         $db->exec('BEGIN IMMEDIATE');
     }

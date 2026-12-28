@@ -125,6 +125,7 @@ section { height: 100%; }
 .person small { color: var(--soft); font-weight: 400; }
 .person[data-status=launcher] small, .person[data-status=game] small { color: var(--accent); }
 .badge { min-width: 22px; padding: 1px 6px; border-radius: 11px; background: var(--accent); color: var(--ink); font-size: 12px; font-weight: 600; text-align: center; }
+#friends-note { color: var(--soft); font-size: 12px; }
 #talk { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-height: 0; border-radius: 14px; background: var(--fill); }
 #talk > header { display: flex; align-items: center; gap: 16px; padding: 14px 14px 14px 20px; border-bottom: 1px solid var(--line); }
 #talk .info { flex: 1; min-width: 0; }
@@ -145,6 +146,9 @@ section { height: 100%; }
 .message p { width: fit-content; padding: 8px 14px; border-radius: 12px; background: var(--fill); overflow-wrap: anywhere; white-space: pre-wrap; user-select: text; }
 .message.mine p { margin-left: auto; background: var(--accent); color: var(--ink); }
 #talk-form { display: flex; gap: 8px; padding: 14px; }
+.message .wait { display: block; margin-top: 3px; color: var(--soft); font-size: 12px; text-align: right; }
+#talk-join { display: flex; align-items: center; gap: 16px; padding: 14px 14px 14px 20px; }
+#talk-join p { flex: 1; color: var(--soft); font-size: 13px; }
 #talk-messages .empty { margin: auto; color: var(--soft); }
 #talk-empty { align-self: center; justify-self: center; max-width: 340px; color: var(--soft); text-align: center; }
 #group { width: min(420px, 90vw); }
@@ -153,6 +157,20 @@ section { height: 100%; }
 #group-people label { display: flex; align-items: center; gap: 12px; min-height: 48px; color: var(--text); cursor: pointer; }
 #group-people input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
 #group-people canvas { width: 32px; height: 32px; border-radius: 7px; image-rendering: pixelated; }
+
+/* Rozmowa głosowa, widoczna na każdej stronie */
+#voice { position: fixed; z-index: 2; top: 10px; left: 50%; translate: -50%; display: flex; align-items: center; gap: 10px; max-width: 560px; padding: 8px; border-radius: 14px; background: color-mix(in srgb, var(--deep) 94%, white); box-shadow: 0 12px 40px #0008; -webkit-app-region: no-drag; }
+#voice .heads { display: flex; flex-wrap: wrap; gap: 6px; }
+#voice .heads span { position: relative; border-radius: 8px; }
+#voice .heads canvas { width: 36px; height: 36px; border-radius: 8px; image-rendering: pixelated; }
+#voice .heads .talks { outline: 2px solid var(--accent); outline-offset: 1px; }
+#voice .heads .quiet canvas { opacity: .5; }
+#voice .heads svg { position: absolute; inset: 9px; }
+#voice .info { display: grid; min-width: 90px; margin: 0 8px 0 2px; line-height: 1.3; }
+#voice .info strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+#voice .info small { color: var(--soft); }
+#voice .hang-up { background: var(--danger); color: #3a0f0a; }
+#voice .hang-up:hover { background: color-mix(in srgb, var(--danger) 82%, white); }
 
 /* Mody */
 #page-mods, #page-settings, #page-news, #page-admin { overflow-y: auto; padding: 20px 40px 40px 28px; scrollbar-color: var(--fill-hover) transparent; }

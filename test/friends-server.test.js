@@ -71,72 +71,55 @@ test('serwer znajomych', { skip }, async (t) => {
   const celina = await login('Celina');
   for (const user of [ala, bartek, celina]) await user.sync();
 
-  await t.test('zaproszenie, przyjęcie i rozmowa', async () => {
+  await t.test('zaproszenie, przyjęcie i dane do połączenia', async () => {
     await assert.rejects(ala('invite', { name: 'Nikt' }), /no_player/);
     await assert.rejects(ala('invite', { name: 'ala' }), /self/);
+    await assert.rejects(ala('signal', { to: ID.Bartek, data: 'x' }), /not_friend/);
     await ala('invite', { name: 'bartek' });
     await assert.rejects(ala('invite', { name: 'Bartek' }), /already_invited/);
     await assert.rejects(ala('accept', { id: ID.Bartek }), /no_invite/);
+    await assert.rejects(ala('signal', { to: ID.Bartek, data: 'x' }), /not_friend/);
     assert.deepEqual((await bartek.sync()).incoming.map((u) => u.name), ['Ala']);
     await bartek('accept', { id: ID.Ala });
     const [friend] = (await ala.sync()).friends;
-    assert.equal(friend.name, 'Bartek');
-    assert.equal(friend.status, 'launcher');
-    await ala('send', { chat: friend.chat, text: '  cześć 👋\u0000  ' });
-    const seen = (await bartek.sync()).friends[0];
-    assert.equal(seen.unread, 1);
-    const { messages, more } = await bartek('messages', { chat: seen.chat });
-    assert.deepEqual([messages[0].text, messages[0].name, more], ['cześć 👋', 'Ala', false]);
-    await bartek('read', { chat: seen.chat, last: messages[0].id });
-    assert.equal((await bartek.sync()).friends[0].unread, 0);
-    assert.equal((await ala.sync()).friends[0].unread, 0);
-    for (const text of ['', '   ', 'a'.repeat(501), null, ['x']]) await assert.rejects(ala('send', { chat: friend.chat, text }), /text/);
-    await ala('send', { chat: friend.chat, text: 'ż'.repeat(500) });
-  });
-
-  await t.test('obcy nie widzi cudzej rozmowy', async () => {
-    const { chat } = (await ala.sync()).friends[0];
-    await assert.rejects(celina('messages', { chat }), /no_chat/);
-    await assert.rejects(celina('send', { chat, text: 'hej' }), /no_chat/);
+    assert.deepEqual([friend.name, friend.status], ['Bartek', 'launcher']);
+    assert.equal((await bartek.sync()).friends[0].chat, friend.chat);
+    const data = JSON.stringify({ sdp: 'v=0\r\no=- 1\r\n' });
+    await ala('signal', { to: ID.Bartek, data });
+    assert.deepEqual((await celina.sync()).signals, []);
+    assert.deepEqual((await bartek.sync()).signals, [{ from: ID.Ala, data }]);
+    assert.deepEqual((await bartek.sync()).signals, []);
+    for (const bad of ['', 'a'.repeat(16_001), null, ['x']]) await assert.rejects(ala('signal', { to: ID.Bartek, data: bad }), /text/);
   });
 
   await t.test('grupy', async () => {
     await assert.rejects(ala('groupCreate', { name: 'Ekipa', ids: [ID.Celina] }), /not_friend/);
     assert.equal((await ala.sync()).groups.length, 0);
     const { chat } = await ala('groupCreate', { name: 'Ekipa', ids: [ID.Bartek] });
-    await ala('send', { chat, text: 'przed Celiną' });
     await celina('invite', { name: 'Ala' });
     await ala('invite', { name: 'Celina' }); // obie strony zaprosiły, więc to od razu znajomość
     await assert.rejects(bartek('groupAdd', { chat, id: ID.Celina }), /not_owner/);
+    await assert.rejects(bartek('signal', { to: ID.Celina, data: 'x' }), /not_friend/);
     await ala('groupAdd', { chat, id: ID.Celina });
-    await bartek('send', { chat, text: 'hej Celina' });
-    assert.deepEqual((await celina('messages', { chat })).messages.map((m) => m.text), ['hej Celina']);
-    assert.equal((await celina.sync()).groups[0].unread, 1);
+    await bartek('signal', { to: ID.Celina, data: 'hej' });
+    assert.deepEqual((await celina.sync()).signals, [{ from: ID.Bartek, data: 'hej' }]);
+    assert.deepEqual((await celina.sync()).groups[0].members.map((m) => [m.name, m.status]), [['Ala', 'launcher'], ['Bartek', 'launcher'], ['Celina', 'launcher']]);
     await assert.rejects(bartek('groupRemove', { chat, id: ID.Celina }), /not_owner/);
     await ala('groupRemove', { chat, id: ID.Ala });
     assert.equal((await ala.sync()).groups.length, 0);
     assert.equal((await bartek.sync()).groups[0].owner, ID.Bartek);
-    await assert.rejects(ala('messages', { chat }), /no_chat/);
   });
 
-  await t.test('usunięcie i blokada', async () => {
-    const { chat } = (await bartek.sync()).friends[0];
+  await t.test('usunięcie, blokada i wylogowanie', async () => {
+    await ala('signal', { to: ID.Bartek, data: 'przed blokadą' });
     await bartek('block', { id: ID.Ala });
+    assert.deepEqual((await bartek.sync()).signals, []);
     assert.equal((await ala.sync()).friends.some((f) => f.id === ID.Bartek), false);
-    await assert.rejects(ala('send', { chat, text: 'halo' }), /not_friend/);
+    await assert.rejects(ala('signal', { to: ID.Bartek, data: 'halo' }), /not_friend/);
     await assert.rejects(ala('invite', { name: 'Bartek' }), /unavailable/);
     assert.deepEqual((await bartek.sync()).blocked.map((u) => u.name), ['Ala']);
     await bartek('unblock', { id: ID.Ala });
     await ala('invite', { name: 'Bartek' });
-  });
-
-  await t.test('stronicowanie, limit wiadomości i wylogowanie', async () => {
-    const { chat } = (await celina.sync()).friends[0];
-    for (let i = 0; i < 10; i++) await celina('send', { chat, text: `nr ${i}` }).catch((e) => assert.match(e.message, /slow/));
-    await assert.rejects(celina('send', { chat, text: 'za dużo' }), /slow/);
-    const { messages } = await celina('messages', { chat });
-    assert.deepEqual((await celina('messages', { chat, after: messages[2].id })).messages, messages.slice(3));
-    assert.deepEqual((await celina('messages', { chat, before: messages[2].id })).messages, messages.slice(0, 2));
     await celina('logout');
     await assert.rejects(celina.sync(), /session/);
     assert.equal((await ala.sync()).friends.find((f) => f.name === 'Celina').status, 'offline');

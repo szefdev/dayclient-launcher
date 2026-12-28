@@ -39,6 +39,10 @@
     <symbol id="i-user-minus" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /> <circle cx="9" cy="7" r="4" /> <line x1="22" x2="16" y1="11" y2="11" /></symbol>
     <symbol id="i-send" viewBox="0 0 24 24"><path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z" /> <path d="m21.854 2.147-10.94 10.939" /></symbol>
     <symbol id="i-ban" viewBox="0 0 24 24"><path d="M4.929 4.929 19.07 19.071" /> <circle cx="12" cy="12" r="10" /></symbol>
+    <symbol id="i-phone" viewBox="0 0 24 24"><path d="M13.832 16.568a1 1 0 0 0 1.213-.303l.355-.465A2 2 0 0 1 17 15h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2A18 18 0 0 1 2 4a2 2 0 0 1 2-2h3a2 2 0 0 1 2 2v3a2 2 0 0 1-.8 1.6l-.468.351a1 1 0 0 0-.292 1.233 14 14 0 0 0 6.392 6.384" /></symbol>
+    <symbol id="i-phone-off" viewBox="0 0 24 24"><path d="M10.1 13.9a14 14 0 0 0 3.732 2.668 1 1 0 0 0 1.213-.303l.355-.465A2 2 0 0 1 17 15h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2 18 18 0 0 1-12.728-5.272" /> <path d="M22 2 2 22" /> <path d="M4.76 13.582A18 18 0 0 1 2 4a2 2 0 0 1 2-2h3a2 2 0 0 1 2 2v3a2 2 0 0 1-.8 1.6l-.468.351a1 1 0 0 0-.292 1.233 14 14 0 0 0 .244.473" /></symbol>
+    <symbol id="i-mic" viewBox="0 0 24 24"><path d="M12 19v3" /> <path d="M19 10v2a7 7 0 0 1-14 0v-2" /> <rect x="9" y="2" width="6" height="13" rx="3" /></symbol>
+    <symbol id="i-mic-off" viewBox="0 0 24 24"><path d="M12 19v3" /> <path d="M15 9.34V5a3 3 0 0 0-5.68-1.33" /> <path d="M16.95 16.95A7 7 0 0 1 5 12v-2" /> <path d="M18.89 13.23A7 7 0 0 0 19 12v-2" /> <path d="m2 2 20 20" /> <path d="M9 9v3a3 3 0 0 0 5.12 2.12" /></symbol>
     <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18" /> <path d="m6 6 12 12" /></symbol>
     <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5" /></symbol>
   </svg>
@@ -102,6 +106,7 @@
           <button class="primary icon" title="Zaproś" aria-label="Zaproś"><svg><use href="#i-user-plus"/></svg></button>
         </form>
         <div id="friends-list"></div>
+        <p id="friends-note">Czat i rozmowy łączą komputery bezpośrednio, więc znajomi i osoby z Twoich grup mogą poznać Twój adres IP.</p>
       </div>
       <div id="talk" hidden>
         <header>
@@ -109,6 +114,10 @@
           <div id="talk-actions" class="row"></div>
         </header>
         <div id="talk-messages" role="log" tabindex="0" aria-label="Wiadomości"></div>
+        <div id="talk-join" hidden>
+          <p>Po dołączeniu osoby z tej grupy połączą się z Tobą bezpośrednio i mogą poznać Twój adres IP.</p>
+          <button id="talk-join-go" class="primary">Dołącz do grupy</button>
+        </div>
         <form id="talk-form">
           <input id="talk-text" class="field" maxlength="500" placeholder="Napisz wiadomość" aria-label="Napisz wiadomość" autocomplete="off">
           <button class="primary icon" title="Wyślij" aria-label="Wyślij"><svg><use href="#i-send"/></svg></button>
@@ -320,10 +329,13 @@
     </form>
   </dialog>
 
+  <div id="voice" role="region" aria-label="Rozmowa głosowa" hidden></div>
   <div id="toast" role="alert" hidden></div>
   <script src="i18n.js"></script>
   <script src="scene.js"></script>
   <script src="stage.js"></script>
+  <script src="direct.js"></script>
+  <script src="voice.js"></script>
   <script src="friends.js"></script>
   <script src="app.js"></script>
 </body>

@@ -1,6 +1,7 @@
 'use strict';
 /**
- * Znajomi, czat i grupy. Rozmawia z server/friends.php wgranym na dayclient.eu.
+ * Lista znajomych i grup. Rozmawia z server/friends.php wgranym na dayclient.eu.
+ * Same wiadomości idą bezpośrednio między launcherami, patrz src/renderer/direct.js.
  * Konto potwierdza Mojang, tak jak przy wejściu na serwer Minecrafta, więc token gracza nie trafia na dayclient.eu.
  */
 const crypto = require('node:crypto');
@@ -11,7 +12,7 @@ const MOJANG = 'https://sessionserver.mojang.com/session/minecraft/join';
 const SKINS = /^https:\/\/textures\.minecraft\.net\/texture\/[0-9a-f]+$/;
 const TIMEOUT_MS = 15_000;
 /** Polecenia, które może wysłać okno launchera. */
-const ACTIONS = new Set(['messages', 'send', 'read', 'invite', 'accept', 'unfriend', 'block', 'unblock', 'groupCreate', 'groupRename', 'groupAdd', 'groupRemove']);
+const ACTIONS = new Set(['signal', 'invite', 'accept', 'unfriend', 'block', 'unblock', 'groupCreate', 'groupRename', 'groupAdd', 'groupRemove']);
 
 const PROBLEMS = {
   login: 'Nie udało się potwierdzić konta dla listy znajomych. Spróbuj za chwilę.',

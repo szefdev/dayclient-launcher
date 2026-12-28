@@ -23,16 +23,24 @@ Podmień plik w `resources/mods/` (musi tam być dokładnie jeden `.jar`) i zró
 
 Kliknij nick pod postacią w lobby, żeby dodać kolejne konto, przełączyć się albo wylogować. Gra uruchamia się na wybranym koncie.
 
-## Lobby, znajomi, czat i grupy
+## Lobby, znajomi, czat i rozmowy głosowe
 
 W lobby stoi skin wybranego konta. Można go obracać myszą i zmieniać mu pozę, a obok stają dwaj dostępni znajomi.
 
-Lista znajomych i czat działają dopiero po wgraniu `server/friends.php` na hosting jako `https://dayclient.eu/api/friends.php`.
+Lista znajomych, czat i rozmowy działają dopiero po wgraniu `server/friends.php` na hosting jako `https://dayclient.eu/api/friends.php`.
 Potrzebne jest PHP 7.4+ z `pdo_sqlite`. Po wgraniu otwórz ten adres w przeglądarce: ma pokazać `"ok":true`.
 Plik sam zakłada bazę w folderze `friends-data` obok siebie. Nie kasuj go przy aktualizacji i rób jego kopie.
 
-Konto gracza potwierdza Mojang, więc token konta nie trafia na dayclient.eu. Wiadomości leżą na serwerze niezaszyfrowane
-i kasują się po 90 dniach.
+Konto gracza potwierdza Mojang, więc token konta nie trafia na dayclient.eu.
+
+Czat i głos idą bezpośrednio między komputerami graczy przez WebRTC, który je szyfruje. Serwer ich nie widzi. Trzyma nicki,
+UUID, listy znajomych, zaproszenia, blokady, grupy i czas ostatniej aktywności, a przez 2 minuty także dane potrzebne
+do połączenia, w tym adresy IP. Adres IP każdego gracza widzą też publiczne serwery STUN Google i Cloudflare.
+
+- Znajomi i osoby z tych samych grup mogą poznać swoje adresy IP. Do grupy trzeba najpierw dołączyć.
+- Wiadomość dochodzi, gdy obie osoby mają włączony launcher. Do tego czasu czeka u nadawcy.
+- Historia (500 ostatnich wiadomości w rozmowie) leży zaszyfrowana na komputerze gracza, w `chats` w folderze launchera.
+- Nie ma serwera pośredniczącego (TURN), więc w części sieci, np. komórkowych, połączenie się nie uda.
 
 ## Mody
 

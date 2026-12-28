@@ -7,12 +7,12 @@ const { EN, setLanguage, t } = require('../src/renderer/i18n');
 
 const SRC = path.join(__dirname, '../src');
 const read = (file) => fs.readFileSync(path.join(SRC, file), 'utf8');
-const scripts = [...fs.readdirSync(path.join(SRC, 'main')).map((f) => `main/${f}`), 'renderer/app.js', 'renderer/friends.js', 'renderer/stage.js', 'renderer/scene.js'];
+const scripts = [...fs.readdirSync(path.join(SRC, 'main')).map((f) => `main/${f}`), 'renderer/app.js', 'renderer/friends.js', 'renderer/direct.js', 'renderer/voice.js', 'renderer/stage.js', 'renderer/scene.js'];
 const POLISH = /[ąćęłńóśźż]/i;
 const STRING = /'((?:[^'\\\n]|\\.)*)'|`((?:[^`\\\n]|\\.)*)`/g;
 
 // Tego gracz nie widzi: opisy zmian w repozytorium i błędy obsługiwane w kodzie.
-const HIDDEN = ['Zdjęcie: ${clean.title}', 'Aktualność: ${clean.title}', 'Usunięte zdjęcie', 'Usunięta aktualność', 'Nieprawidłowa ramka', 'Nieobsługiwany system'];
+const HIDDEN = ['Zdjęcie: ${clean.title}', 'Aktualność: ${clean.title}', 'Usunięte zdjęcie', 'Usunięta aktualność', 'Nieprawidłowa ramka', 'Nieprawidłowe konto', 'Nieobsługiwany system'];
 
 /** Napisy z kodu, bez komentarzy i bez logów w konsoli. */
 function strings(file) {

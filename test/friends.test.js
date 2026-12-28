@@ -33,7 +33,7 @@ test('loguje się raz, a token konta trafia tylko do Mojang', async () => {
 
 test('odnawia wygasłą sesję tylko raz', async () => {
   const { calls, friends } = setup(({ token }) => (token === 't1' ? json(401, { error: 'session' }) : json(200, { data: { ok: 1 } })));
-  assert.deepEqual(await friends.run('send', { chat: 1, text: 'hej', token: 'cudzy' }), { ok: 1 });
+  assert.deepEqual(await friends.run('signal', { to: 'b', data: 'x', token: 'cudzy' }), { ok: 1 });
   assert.equal(calls.at(-1).body.token, 't2');
   const broken = setup(() => json(401, { error: 'session' }));
   await assert.rejects(broken.friends.sync());
