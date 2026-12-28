@@ -4,7 +4,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 const METHODS = [
   'init', 'login', 'logout', 'selectAccount', 'skin', 'play', 'repair', 'saveSettings', 'openFolder', 'chooseGameDir', 'checkDefaultGameDir', 'changeGameDir',
   'modsList', 'modsSearch', 'modsInstall', 'modsUpdate', 'modsToggle', 'modsRemove', 'modsAddFile', 'openModPage', 'installUpdate',
-  'newsList', 'openShop', 'adminUnlock', 'adminTokenPage', 'adminConnect', 'adminDisconnect', 'newsPickImage', 'newsSave', 'newsRemove',
+  'newsList', 'adminUnlock', 'adminTokenPage', 'adminConnect', 'adminDisconnect', 'newsPickImage', 'newsSave', 'newsRemove',
   'importInstances', 'importPickFolder', 'importList', 'importMods',
 ];
 const EVENTS = ['state', 'accounts', 'crash', 'update', 'import'];
