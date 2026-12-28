@@ -12,7 +12,7 @@ const POLISH = /[ąćęłńóśźż]/i;
 const STRING = /'((?:[^'\\\n]|\\.)*)'|`((?:[^`\\\n]|\\.)*)`/g;
 
 // Tego gracz nie widzi: opisy zmian w repozytorium i błędy obsługiwane w kodzie.
-const HIDDEN = ['Zdjęcie: ${clean.title}', 'Aktualność: ${clean.title}', 'Usunięte zdjęcie', 'Usunięta aktualność', 'Nieprawidłowa ramka', 'Nieprawidłowe konto', 'Nieobsługiwany system'];
+const HIDDEN = ['Zdjęcie: ${clean.title}', 'Aktualność: ${clean.title}', 'Usunięte zdjęcie', 'Usunięta aktualność', 'Nieprawidłowa ramka', 'Nieprawidłowe konto', 'Nieprawidłowy kod', 'Nieobsługiwany system'];
 
 /** Napisy z kodu, bez komentarzy i bez logów w konsoli. */
 function strings(file) {

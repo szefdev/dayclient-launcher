@@ -107,7 +107,6 @@ section { height: 100%; }
 /* Znajomi */
 #page-friends { display: grid; grid-template-columns: 290px minmax(0, 1fr); gap: 24px; padding: 20px 28px 28px; }
 #friends-side { display: flex; flex-direction: column; gap: 16px; min-height: 0; }
-#friend-add { display: flex; gap: 8px; }
 #friends-list { flex: 1; min-height: 0; overflow-y: auto; scrollbar-color: var(--fill-hover) transparent; }
 #friends-list section { height: auto; margin-bottom: 18px; animation: none; }
 #friends-list header { display: flex; align-items: center; justify-content: space-between; min-height: 40px; margin: 0; }
@@ -125,7 +124,6 @@ section { height: 100%; }
 .person small { color: var(--soft); font-weight: 400; }
 .person[data-status=launcher] small, .person[data-status=game] small { color: var(--accent); }
 .badge { min-width: 22px; padding: 1px 6px; border-radius: 11px; background: var(--accent); color: var(--ink); font-size: 12px; font-weight: 600; text-align: center; }
-#friends-note { color: var(--soft); font-size: 12px; }
 #talk { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-height: 0; border-radius: 14px; background: var(--fill); }
 #talk > header { display: flex; align-items: center; gap: 16px; padding: 14px 14px 14px 20px; border-bottom: 1px solid var(--line); }
 #talk .info { flex: 1; min-width: 0; }
@@ -151,6 +149,14 @@ section { height: 100%; }
 #talk-join p { flex: 1; color: var(--soft); font-size: 13px; }
 #talk-messages .empty { margin: auto; color: var(--soft); }
 #talk-empty { align-self: center; justify-self: center; max-width: 340px; color: var(--soft); text-align: center; }
+#link { width: min(480px, 92vw); }
+#link ol { margin: 14px 0 18px; padding-left: 20px; color: var(--soft); }
+#link li { margin: 6px 0; }
+#link-form { display: flex; gap: 8px; margin-top: 12px; }
+#link-form .field { flex: 1; min-width: 0; }
+#link-status { min-height: 48px; margin: 12px 0; }
+#link small { display: block; color: var(--soft); }
+#link .row { margin-top: 18px; }
 #group { width: min(420px, 90vw); }
 #group-form > .field { margin-top: 18px; }
 #group-people { max-height: 40vh; margin-top: 12px; overflow-y: auto; color: var(--soft); }

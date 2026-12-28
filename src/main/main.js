@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, nativeImage, net, Notification, safeStorage, session, shell, dialog, Menu } = require('electron');
+const { app, BrowserWindow, clipboard, ipcMain, nativeImage, net, Notification, safeStorage, session, shell, dialog, Menu } = require('electron');
 const fsp = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
@@ -16,8 +16,8 @@ const { News } = require('./news');
 const { findInstances, modsFolder } = require('./launchers');
 const { createPlaceTracker } = require('./place');
 const discord = require('./discord');
-const { Friends } = require('./friends');
 const { History } = require('./history');
+const { Identity } = require('./identity');
 const { t, setLanguage, LANGUAGES } = require('../renderer/i18n');
 
 const ICON = path.join(__dirname, '../renderer/icon.png');
@@ -52,11 +52,11 @@ const discordStatus = discord.createDiscord();
 let place = { kind: 'menu' }; // gdzie jest gracz, gdy gra działa
 let placeSince = Date.now();
 let placeKey = '';
-const friends = new Friends({
+const identity = new Identity({
   request: download.request,
   getAccount: () => freshActive(),
-  // Tylko do pracy nad kodem: własny serwer znajomych i udawany serwer Mojang.
-  ...(app.isPackaged ? {} : { api: process.env.DAYCLIENT_FRIENDS_API, mojang: process.env.DAYCLIENT_JOIN_API }),
+  // Tylko do pracy nad kodem: udawany serwer Mojang.
+  ...(app.isPackaged ? {} : { mojang: process.env.DAYCLIENT_MOJANG }),
 });
 const history = new History({ folder: path.join(ROOT, 'chats'), cipher: safeStorage, write: writeAtomic });
 const github = new GitHub();
@@ -381,7 +381,6 @@ const handlers = {
   logout: async (id) => {
     accounts.remove(id);
     await saveAccounts();
-    friends.forget(id);
   },
   selectAccount,
   play,
@@ -422,8 +421,9 @@ const handlers = {
     return result;
   }),
   newsList: () => news.list(),
-  friendsSync: () => friends.sync(state.phase === 'running' ? 'game' : 'launcher', settings.pose),
-  friendsRun: (action, input) => friends.run(String(action), input || {}),
+  prove: (id, proof) => identity.prove(String(id), String(proof)),
+  verify: (name, proof) => identity.verify(String(name), String(proof)),
+  copyText: (text) => clipboard.writeText(String(text)),
   historyLoad: (id) => history.load(String(id)),
   historySave: (id, data) => history.save(String(id), data),
   voiceActive: (active) => { talking = Boolean(active); },
@@ -434,7 +434,7 @@ const handlers = {
     notification.on('click', showWindow);
     notification.show();
   },
-  skin: (url) => friends.skin(String(url)),
+  skin: (url) => identity.skin(String(url)),
   openShop: () => shell.openExternal('https://dayclient.eu/shop'),
   adminUnlock: async (password) => {
     if (!checkPassword(password)) throw new Error(t('Złe hasło.'));

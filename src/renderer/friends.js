@@ -1,24 +1,29 @@
 'use strict';
 /**
  * Znajomi, czat i grupy oraz znajomi stojący w lobby. Korzysta z funkcji z app.js.
- * Wiadomości idą bezpośrednio (direct.js), a historia i niedostarczone wiadomości leżą na komputerze gracza.
+ * Wszystko leży na komputerach graczy: lista znajomych, grupy, historia i niedostarczone wiadomości.
+ * Launchery łączą się bezpośrednio (direct.js). Grupą zarządza launcher założyciela i on łączy ze sobą jej członków.
  */
-const NOBODY = { friends: [], groups: [], incoming: [], outgoing: [], blocked: [] };
-const POLL = { open: 3000, quiet: 12_000, game: 30_000, broken: 60_000 };
+const NOBODY = { me: null, friends: [], groups: [] };
 const KEEP = 500; // tyle ostatnich wiadomości zostaje w każdej rozmowie
 const SHOW = 100;
 const MAX_TEXT = 500;
 const MESSAGES_PER_MINUTE = 600;
+const MAX_MEMBERS = 16;
+const MAX_GROUPS = 30; // od jednego założyciela
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+const PLAYER = /^[0-9a-f]{32}$/;
+const SKIN = /^https:\/\/textures\.minecraft\.net\/texture\/[0-9a-f]+$/;
 
 let social = NOBODY;
-let socialProblem = ''; // dlaczego lista się nie wczytuje
-let socialLoaded = false;
-let pollTimer;
-let pollId = 0;
-let signals = []; // odebrane dane do połączeń, jeszcze nieużyte
 let talk = null; // otwarta rozmowa: { chat, shown }
-let store = null; // historia wybranego konta: { account, chats, joined }
+let store = null; // zapis wybranego konta: { account, friends, groups, joined, left, chats }
 const received = new Map(); // id gracza → licznik wiadomości z ostatniej minuty
+const presence = new Map(); // id połączonego gracza → { status, pose }
+const inside = new Map(); // moja grupa → osoby, które do niej dołączyły i są połączone
+const attempts = new Map(); // id osoby z grupy → ile razy z rzędu nie udało się z nią połączyć
+let started; // konto, dla którego działają połączenia
+let shared = ''; // stan, który znają już połączeni znajomi
 let lobbyNodes = [];
 let drawn = {}; // co jest już narysowane, żeby odświeżanie nie zabierało zaznaczenia
 
@@ -31,25 +36,21 @@ function changed(what, ...values) {
 
 const canTalk = () => Boolean(active()) && !active().expired;
 const talks = () => [...social.friends, ...social.groups];
-const statusText = (status) => ({ offline: t('Niedostępny'), launcher: t('W launcherze'), game: t('W grze') })[status];
+const statusText = (status) => ({ offline: t('Niepołączony'), launcher: t('W launcherze'), game: t('W grze') })[status];
+const find = (chat) => talks().find((x) => x.chat === chat);
 const people = (item) => item.members ?? [item];
-const others = (item) => people(item).filter((p) => p.id !== social.me && !social.blocked.some((b) => b.id === p.id));
+const others = (item) => people(item).filter((p) => p.id !== social.me);
 
 // --- Historia ---
 const talkLog = (chat) => store?.chats[chat] ?? { messages: [], unread: 0 };
 const isJoined = (group) => group.owner === social.me || Boolean(store?.joined[group.chat]);
 
-async function openStore(account) {
-  if (store?.account === account) return;
-  const saved = await api.historyLoad(account);
-  if (store?.account !== account) store = { account, chats: saved?.chats ?? {}, joined: saved?.joined ?? {} };
-}
-
 /** Zapisy idą po kolei, a zmiany z czasu trwania zapisu trafiają do następnego. */
 function saveStore(target = store) {
   target.next ??= (target.saving ?? Promise.resolve()).then(() => {
     target.next = null;
-    target.saving = api.historySave(target.account, { chats: target.chats, joined: target.joined });
+    const { friends, groups, joined, left, chats } = target;
+    target.saving = api.historySave(target.account, { friends, groups, joined, left, chats });
     return target.saving;
   }, () => {
     target.next = null;
@@ -65,67 +66,167 @@ function addMessage(chat, message) {
   return entry;
 }
 
-// --- Odświeżanie ---
-function schedulePoll() {
-  clearTimeout(pollTimer);
-  const open = (document.body.dataset.page === 'friends' && !document.hidden) || Direct.busy();
-  const wait = socialProblem ? POLL.broken : state.phase === 'running' && !Direct.busy() ? POLL.game : open ? POLL.open : POLL.quiet;
-  pollTimer = setTimeout(syncFriends, wait);
-}
-
-async function syncFriends() {
-  const id = ++pollId;
-  clearTimeout(pollTimer);
-  const account = accounts.activeId;
-  if (!canTalk()) {
+/** Lista z zapisu uzupełniona o to, kto jest teraz połączony. */
+function refreshSocial() {
+  if (!store) {
     social = NOBODY;
-    socialProblem = '';
-    socialLoaded = false;
-    Voice.reset();
-    Direct.update(null, []);
-    renderFriends();
     return;
   }
-  try {
-    await openStore(account);
-    const next = await api.friendsSync();
-    if (next.me !== accounts.activeId) return;
-    // Serwer oddaje te dane tylko raz, więc liczą się także z odpowiedzi, którą wyprzedziła nowsza.
-    signals.push(...next.signals);
-    if (id !== pollId) return;
-    if (socialLoaded) announce(next);
-    social = next;
-    socialProblem = '';
-    socialLoaded = true;
-  } catch (e) {
-    if (id !== pollId) return;
-    socialProblem = e.message;
-  }
-  if (socialLoaded) {
-    connect();
-    for (const { from, data } of signals.splice(0)) Direct.signal(from, data).catch((e) => console.error(e));
-  }
-  if (talk && socialLoaded && !talks().some((x) => x.chat === talk.chat)) closeTalk();
-  renderFriends();
-  schedulePoll();
+  const live = (p) => ({
+    ...p, ...Direct.person(p.id), status: Direct.connected(p.id) ? presence.get(p.id)?.status ?? 'launcher' : 'offline', pose: presence.get(p.id)?.pose ?? 'stand',
+  });
+  social = {
+    me: store.account,
+    friends: store.friends.map((f) => ({ ...live(f), chat: [store.account, f.id].sort().join('-') })),
+    groups: store.groups.map((g) => ({ ...g, members: g.members.map(live) })),
+  };
 }
 
-/** Łączy się ze znajomymi i z osobami z grup, do których gracz sam dołączył. */
-function connect() {
-  const reach = new Map(social.friends.map((f) => [f.id, f]));
-  for (const group of social.groups.filter(isJoined)) for (const member of others(group)) reach.set(member.id, member);
-  Direct.update(social.me, [...reach.values()].map((p) => ({ id: p.id, online: p.status !== 'offline' })));
-  forgetGone();
+function changedStore() {
+  refreshSocial();
+  if (talk && !find(talk.chat)) closeTalk();
   Voice.refresh();
-  for (const { id } of reach.values()) deliver(id);
+  renderFriends();
+  return saveStore();
 }
 
-/** Powiadamia o nowych zaproszeniach i grupach. */
-function announce(next) {
-  const invite = next.incoming.find((user) => !social.incoming.some((old) => old.id === user.id));
-  const group = next.groups.find((g) => g.owner !== next.me && !social.groups.some((old) => old.chat === g.chat));
-  if (invite) toast(t('{name} zaprasza Cię do znajomych', { name: invite.name }));
-  else if (group) toast(t('Nowa grupa: {name}', { name: group.name }));
+/** Mówi połączonym osobom, w jakiej pozie stoi gracz i czy jest w grze. */
+function shareMe(only) {
+  const status = { type: 'me', status: state.phase === 'running' ? 'game' : 'launcher', pose: checked('pose') };
+  if (!only && shared === JSON.stringify(status)) return;
+  shared = JSON.stringify(status);
+  for (const { id } of only ? [{ id: only }] : Direct.people()) Direct.send(id, status);
+}
+
+function opened(person, byCode) {
+  attempts.delete(person.id);
+  const { id, name, skin } = person;
+  const friend = store.friends.find((f) => f.id === id);
+  if (friend) Object.assign(friend, { name, skin });
+  else if (byCode) store.friends.push({ id, name, skin });
+  refreshSocial();
+  shareMe(id);
+  sendGroups(id);
+  deliver(id);
+  Voice.greet(id);
+  changedStore();
+  if (!byCode) return;
+  if ($('link').open) $('link').close();
+  toast(t('Połączono: {name}', { name }));
+  if (document.body.dataset.page === 'friends') openTalk(social.friends.find((f) => f.id === id).chat);
+}
+
+function closed(id) {
+  presence.delete(id);
+  for (const ids of inside.values()) ids.delete(id);
+  retry(id);
+}
+
+// --- Łączenie grup ---
+/** Osoba dostaje pełną listę moich grup, w których jest. Czego na niej nie ma, to znika. */
+function sendGroups(id) {
+  const list = store.groups.filter((g) => g.owner === store.account && g.members.some((m) => m.id === id));
+  Direct.send(id, { type: 'groups', list: list.map(({ chat, name, members }) => ({ chat, name, members })) });
+}
+
+const cleanText = (text, max) => String(text ?? '').replace(/[^\P{C}\n\u200d]/gu, '').trim().slice(0, max);
+
+function receiveGroups(from, list) {
+  if (!Array.isArray(list)) return;
+  const mine = store.account;
+  const valid = list.slice(0, MAX_GROUPS).filter((g) => UUID.test(g?.chat) && Array.isArray(g.members) && g.members.length <= MAX_MEMBERS
+    && g.members.every((m) => PLAYER.test(m?.id) && /^\w{1,16}$/.test(m.name)) && [mine, from].every((id) => g.members.some((m) => m.id === id))
+    && !store.groups.some((old) => old.chat === g.chat && old.owner !== from))
+    .map((g) => ({
+      chat: g.chat, owner: from, name: cleanText(g.name, 32).replaceAll('\n', ' ') || '?',
+      members: g.members.map(({ id, name, skin }) => ({ id, name, skin: SKIN.test(skin) ? skin : null })),
+    }));
+  const before = store.groups.filter((g) => g.owner === from);
+  for (const g of valid) if (store.left[g.chat]) Direct.send(from, { type: 'leave', chat: g.chat });
+  const kept = valid.filter((g) => !store.left[g.chat]);
+  for (const old of before) if (!kept.some((g) => g.chat === old.chat)) forgetTalk(old.chat);
+  store.groups = [...store.groups.filter((g) => g.owner !== from), ...kept];
+  for (const g of kept) {
+    if (store.joined[g.chat]) Direct.send(from, { type: 'join', chat: g.chat });
+    else if (!before.some((old) => old.chat === g.chat)) toast(t('Nowa grupa: {name}', { name: g.name }));
+  }
+  changedStore();
+  forgetGone();
+  closeStrangers();
+}
+
+function forgetTalk(chat) {
+  delete store.chats[chat];
+  delete store.joined[chat];
+}
+
+/** Zostają połączenia ze znajomymi i z osobami ze wspólnych grup. */
+function closeStrangers() {
+  const near = new Set([...social.friends, ...social.groups.flatMap((g) => g.members)].map((p) => p.id));
+  for (const { id } of Direct.people()) if (!near.has(id)) Direct.close(id);
+}
+
+/** Obsługuje założyciel: łączy nową osobę z tymi, które już są. Dzwoni ta z mniejszym id. */
+function memberJoined(group, id) {
+  if (!inside.has(group.chat)) inside.set(group.chat, new Set());
+  const here = inside.get(group.chat);
+  for (const other of here) {
+    if (other === id) continue;
+    const [caller, called] = [id, other].sort();
+    Direct.send(caller, { type: 'meet', chat: group.chat, id: called });
+  }
+  here.add(id);
+}
+
+const relay = (group, to) => (data) => Direct.send(group.owner, { type: 'relay', chat: group.chat, to, data });
+
+/** Zerwane połączenie z osobą z grupy wraca samo, dopóki działa połączenie z założycielem. */
+function retry(id) {
+  const account = store?.account;
+  const count = (attempts.get(id) ?? 0) + 1;
+  attempts.set(id, count);
+  if (!account || account > id || count > 3) return;
+  setTimeout(() => {
+    const group = store?.account === account && social.groups.find((g) => isJoined(g) && Direct.connected(g.owner) && g.members.some((m) => m.id === id));
+    if (group) Direct.call(id, relay(group, id)).catch((e) => console.error(e));
+  }, 5000);
+}
+
+/** Wiadomości, które układają grupy. Zwraca true, gdy to była jedna z nich. */
+function groupMessage(from, message) {
+  if (message.type === 'groups') {
+    receiveGroups(from, message.list);
+    return true;
+  }
+  const group = store.groups.find((g) => g.chat === message.chat && g.members.some((m) => m.id === from));
+  const own = group?.owner === store.account;
+  const isMember = (id) => id !== store.account && group.members.some((m) => m.id === id);
+  switch (message.type) {
+    case 'join':
+      if (own) memberJoined(group, from);
+      return true;
+    case 'leave':
+      if (own) removeMembers(group, [from]);
+      return true;
+    case 'meet':
+      if (group?.owner === from && isJoined(group) && isMember(message.id) && store.account < message.id) {
+        attempts.delete(message.id);
+        Direct.call(message.id, relay(group, message.id)).catch((e) => console.error(e));
+      }
+      return true;
+    case 'relay':
+      if (own && isMember(message.to) && inside.get(group.chat)?.has(from) && inside.get(group.chat).has(message.to)) {
+        Direct.send(message.to, { type: 'relayed', chat: group.chat, from, data: message.data });
+      }
+      return true;
+    case 'relayed':
+      if (group?.owner === from && isJoined(group) && isMember(message.from) && typeof message.data === 'string') {
+        Direct.relayed(message.from, message.data, relay(group, message.from)).catch((e) => console.error(e));
+      }
+      return true;
+    default:
+      return false;
+  }
 }
 
 // --- Dostarczanie ---
@@ -140,7 +241,7 @@ function deliver(id) {
   }
 }
 
-/** Nie czeka już na osoby, które wyszły z grupy albo są zablokowane. */
+/** Nie czeka już na osoby, które wyszły z grupy. */
 function forgetGone() {
   let gone = false;
   for (const item of talks()) {
@@ -168,7 +269,14 @@ async function receive(from, message) {
     Voice.message(from, message);
     return;
   }
-  const item = talks().find((x) => x.chat === message.chat);
+  if (message.type === 'me') {
+    presence.set(from, { status: message.status === 'game' ? 'game' : 'launcher', pose: String(message.pose) });
+    refreshSocial();
+    renderFriends();
+    return;
+  }
+  if (groupMessage(from, message)) return;
+  const item = find(message.chat);
   const author = item && others(item).find((p) => p.id === from);
   if (message.type === 'got') {
     const sent = item && talkLog(item.chat).messages.find((m) => m.id === message.id && m.user === target.account);
@@ -178,9 +286,9 @@ async function receive(from, message) {
     if (talk?.chat === item.chat) renderMessages();
     return;
   }
-  // Rozmowy spoza listy nie potwierdzamy. Wiadomość wróci, gdy lista się odświeży.
-  if (message.type !== 'message' || !author || typeof message.text !== 'string' || !/^[0-9a-f-]{36}$/.test(message.id)) return;
-  const text = message.text.replace(/[^\P{C}\n\u200d]/gu, '').trim().slice(0, MAX_TEXT);
+  // Rozmowy spoza listy nie potwierdzamy. Wiadomość wróci przy następnym połączeniu.
+  if (message.type !== 'message' || !author || typeof message.text !== 'string' || !UUID.test(message.id)) return;
+  const text = cleanText(message.text, MAX_TEXT);
   if (text && !talkLog(item.chat).messages.some((m) => m.id === message.id && m.user === from)) {
     const created = Math.min(Date.now(), Number(message.created) || Date.now());
     const entry = addMessage(item.chat, { id: message.id, user: from, name: author.name, text, created });
@@ -197,23 +305,27 @@ async function receive(from, message) {
 
 const isReading = (chat) => talk?.chat === chat && document.body.dataset.page === 'friends' && document.hasFocus();
 
-function accountChanged() {
-  if (social.me === accounts.activeId) return;
+/** Po zmianie konta zaczyna od jego zapisu. Połączenia poprzedniego konta się zamykają. */
+async function accountChanged() {
+  const account = canTalk() ? accounts.activeId : null;
+  if (started === account) return;
+  started = account;
   Voice.reset();
-  Direct.update(null, []);
-  signals = [];
-  social = NOBODY;
-  socialProblem = '';
-  socialLoaded = false;
+  store = null;
+  Direct.start(account);
+  presence.clear();
+  inside.clear();
+  attempts.clear();
+  if ($('link').open) $('link').close();
   closeTalk();
-  syncFriends();
-}
-
-/** Polecenie do serwera, a po nim świeża lista. */
-async function run(action, input) {
-  const result = await api.friendsRun(action, input);
-  await syncFriends();
-  return result;
+  refreshSocial();
+  renderFriends();
+  if (!account) return;
+  const saved = await api.historyLoad(account);
+  if (started !== account) return;
+  store = { friends: [], groups: [], joined: {}, left: {}, chats: {}, ...saved, account };
+  refreshSocial();
+  renderFriends();
 }
 
 // --- Lobby ---
@@ -230,7 +342,7 @@ function renderLobby() {
     node.onclick = () => {
       showPage('friends');
       if (friend) act(null, () => openTalk(friend.chat));
-      else $('friend-name').focus();
+      else openLink();
     };
     return node;
   });
@@ -264,9 +376,9 @@ function person(user, { detail, badge, current, onclick, actions = [] }) {
 function renderFriends() {
   renderLobby();
   const unread = talks().reduce((sum, x) => sum + talkLog(x.chat).unread, 0);
-  document.querySelector('nav [data-page=friends]').classList.toggle('unread', unread + social.incoming.length > 0);
-  $('friend-add').hidden = !socialLoaded;
-  if (!changed('friends', { ...social, signals: null }, talk?.chat, talks().map((x) => [talkLog(x.chat).unread, linkText(x), x.members && isJoined(x)]), socialProblem, socialLoaded, canTalk())) return;
+  document.querySelector('nav [data-page=friends]').classList.toggle('unread', unread + social.groups.filter((g) => !isJoined(g)).length > 0);
+  $('link-open').hidden = !store;
+  if (!changed('friends', social, talk?.chat, talks().map((x) => [talkLog(x.chat).unread, x.members && isJoined(x)]), Voice.current(), canTalk())) return;
 
   const open = (item, detail) => person(item, {
     detail, badge: talkLog(item.chat).unread, current: talk?.chat === item.chat, onclick: () => act(null, () => openTalk(item.chat)),
@@ -275,37 +387,50 @@ function renderFriends() {
   const newGroup = el('button', { className: 'icon', title: t('Nowa grupa'), ariaLabel: t('Nowa grupa') }, icon('plus'));
   newGroup.onclick = () => editGroup(null);
   const sections = [
-    [t('Zaproszenia'), social.incoming.map((user) => person(user, { actions: [
-      ['check', t('Przyjmij'), () => run('accept', { id: user.id })],
-      ['x', t('Odrzuć'), () => run('unfriend', { id: user.id })],
-      ['ban', t('Zablokuj'), () => blockUser(user)],
-    ] }))],
     [t('Grupy'), social.groups.map((group) => open(group, isJoined(group) ? t('Osoby: {count}', { count: group.members.length }) : t('Zaproszenie do grupy'))), newGroup],
     [t('Znajomi'), [...social.friends].sort((a, b) => order[a.status] - order[b.status]).map((f) => open(f, statusText(f.status)))],
-    [t('Wysłane zaproszenia'), social.outgoing.map((user) => person(user, { actions: [['x', t('Cofnij'), () => run('unfriend', { id: user.id })]] }))],
-    [t('Zablokowani'), social.blocked.map((user) => person(user, { actions: [['rotate-ccw', t('Odblokuj'), () => run('unblock', { id: user.id })]] }))],
   ];
   const scroll = $('friends-list').scrollTop;
-  $('friends-list').replaceChildren(...(socialLoaded ? sections : []).filter(([, rows, extra]) => rows.length || extra)
+  $('friends-list').replaceChildren(...(store ? sections : []).filter(([, rows, extra]) => rows.length || extra)
     .map(([title, rows, extra]) => el('section', {}, el('header', {}, el('h3', { textContent: title }), extra), el('ul', {}, ...rows))));
   $('friends-list').scrollTop = scroll;
 
   $('talk').hidden = !talk;
   $('talk-empty').hidden = Boolean(talk);
   $('talk-empty').textContent = !canTalk() ? t('Zaloguj się w lobby, żeby zobaczyć znajomych.')
-    : socialProblem || (!socialLoaded ? t('Wczytuję…')
+    : !store ? t('Wczytuję…')
       : social.friends.length ? t('Wybierz znajomego albo grupę, żeby napisać.')
-        : t('Dodaj pierwszego znajomego po nicku. Musi mieć DayClient Launcher.'));
+        : t('Połącz się z pierwszym znajomym. Musi mieć otwarty DayClient Launcher.');
   if (talk) renderTalkHeader();
 }
 
-async function blockUser(user) {
-  if (!await confirmRemove(t('Zablokować tego gracza? Nie będzie mógł do Ciebie pisać ani Cię zapraszać.'), user.name, t('Zablokuj'))) return;
-  await run('block', { id: user.id });
+async function removeFriend(user) {
+  if (!await confirmRemove(t('Usunąć ze znajomych razem z historią czatu?'), user.name)) return;
+  store.friends = store.friends.filter((f) => f.id !== user.id);
+  forgetTalk(user.chat);
+  await changedStore();
+  closeStrangers();
 }
 
-async function removeFriend(user) {
-  if (await confirmRemove(t('Usunąć ze znajomych?'), user.name)) await run('unfriend', { id: user.id });
+// --- Kody ---
+function openLink() {
+  $('link-code').value = '';
+  $('link-status').textContent = '';
+  if (!$('link').open) $('link').showModal();
+}
+
+async function copyInvite() {
+  await api.copyText(await Direct.invite());
+  $('link-status').textContent = t('Kod jest skopiowany. Wyślij go znajomemu, a potem wklej tu kod, który odeśle. Nie zamykaj launchera.');
+}
+
+async function pasteCode() {
+  const answer = await Direct.accept($('link-code').value);
+  $('link-code').value = '';
+  if (answer) await api.copyText(answer);
+  $('link-status').textContent = answer
+    ? t('Kod odpowiedzi jest skopiowany. Odeślij go znajomemu. Połączycie się, gdy go wklei. Nie zamykaj launchera.')
+    : t('Łączę…');
 }
 
 // --- Rozmowa ---
@@ -334,17 +459,11 @@ function markRead() {
   renderFriends();
 }
 
-/** Czy da się teraz pisać bezpośrednio do tej osoby. */
-function linkText(friend) {
-  if (friend.members || friend.status === 'offline' || Direct.connected(friend.id)) return '';
-  return Direct.blocked(friend.id) ? t('brak bezpośredniego połączenia') : t('łączę…');
-}
-
 function renderTalkHeader() {
-  const item = talks().find((x) => x.chat === talk.chat);
+  const item = find(talk.chat);
   if (!item) return;
   $('talk-name').textContent = item.name;
-  $('talk-detail').textContent = item.members ? item.members.map((m) => m.name).join(', ') : [statusText(item.status), linkText(item)].filter(Boolean).join(', ');
+  $('talk-detail').textContent = item.members ? item.members.map((m) => m.name).join(', ') : statusText(item.status);
   const joined = !item.members || isJoined(item);
   $('talk-join').hidden = joined;
   $('talk-form').hidden = !joined;
@@ -355,18 +474,19 @@ function renderTalkHeader() {
   };
   const reachable = others(item).some((p) => Direct.connected(p.id));
   if (!changed('talk', item.chat, item.owner, joined, reachable, Voice.current())) return;
-  const current = () => talks().find((x) => x.chat === item.chat);
+  const current = () => find(item.chat);
   const phone = button('phone', reachable ? t('Zadzwoń') : t('Nikt nie jest teraz połączony'), () => Voice.join(item.chat));
   phone.disabled = !reachable || Voice.current() === item.chat;
-  $('talk-actions').replaceChildren(...(joined ? [phone] : []), ...(item.members
-    ? [item.owner === social.me && button('user-plus', t('Osoby w grupie'), async () => editGroup(current())), button('log-out', t('Wyjdź z grupy'), () => leaveGroup(current()))].filter(Boolean)
-    : [button('user-minus', t('Usuń ze znajomych'), () => removeFriend(item)), button('ban', t('Zablokuj'), () => blockUser(item))]));
+  const link = !item.members && !reachable && button('link', t('Połącz kodem'), async () => openLink());
+  $('talk-actions').replaceChildren(...(link ? [link] : joined ? [phone] : []), ...(item.members
+    ? [item.owner === social.me && button('user-plus', t('Osoby w grupie'), async () => editGroup(current())), button('log-out', item.owner === social.me ? t('Usuń grupę') : t('Wyjdź z grupy'), () => leaveGroup(current()))].filter(Boolean)
+    : [button('user-minus', t('Usuń ze znajomych'), () => removeFriend(item))]));
 }
 
 function renderMessages(toEnd = false) {
   const box = $('talk-messages');
   const atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 60;
-  const item = talks().find((x) => x.chat === talk.chat);
+  const item = find(talk.chat);
   const known = new Map([...people(item), { ...active(), id: social.me }].map((p) => [p.id, p]));
   const time = (m) => new Date(m.created).toLocaleString(LOCALE, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   const { messages } = talkLog(talk.chat);
@@ -397,7 +517,7 @@ function renderMessages(toEnd = false) {
 }
 
 async function sendMessage(text) {
-  const item = talks().find((x) => x.chat === talk?.chat);
+  const item = find(talk?.chat);
   if (!item || !store) return;
   const to = others(item).map((p) => p.id);
   addMessage(item.chat, { id: crypto.randomUUID(), user: social.me, name: active().name, text, created: Date.now(), wait: to });
@@ -424,26 +544,58 @@ function editGroup(group) {
   if (!$('group').open) $('group').showModal();
 }
 
+/** Założyciel rozsyła nową listę także osobom, których już na niej nie ma. */
+function shareGroup(...groups) {
+  for (const id of new Set(groups.flatMap((g) => g.members.map((m) => m.id)))) sendGroups(id);
+}
+
+function saveGroup(old, name, ids) {
+  const known = new Map([...social.friends, ...(old?.members ?? [])].map((p) => [p.id, p]));
+  const members = [{ ...active(), id: store.account }, ...ids.map((id) => known.get(id))].map(({ id, name: nick, skin }) => ({ id, name: nick, skin }));
+  if (members.length > MAX_MEMBERS) throw new Error(t('W grupie może być najwyżej {count} osób.', { count: MAX_MEMBERS }));
+  if (!old && store.groups.filter((g) => g.owner === store.account).length >= MAX_GROUPS) throw new Error(t('Masz już za dużo grup.'));
+  const group = { chat: old?.chat ?? crypto.randomUUID(), name, owner: store.account, members };
+  store.groups = [...store.groups.filter((g) => g.chat !== group.chat), group];
+  for (const id of inside.get(group.chat) ?? []) if (!ids.includes(id)) inside.get(group.chat).delete(id);
+  changedStore();
+  forgetGone();
+  shareGroup(group, old ?? group);
+  closeStrangers();
+  return group.chat;
+}
+
+const removeMembers = (group, gone) => saveGroup(group, group.name, group.members.map((m) => m.id).filter((id) => id !== store.account && !gone.includes(id)));
+
 async function leaveGroup(group) {
-  if (await confirmRemove(t('Wyjść z tej grupy?'), group.name, t('Wyjdź'))) await run('groupRemove', { chat: group.chat, id: social.me });
+  const own = group.owner === store.account;
+  if (!await confirmRemove(own ? t('Usunąć tę grupę u wszystkich?') : t('Wyjść z tej grupy?'), group.name, own ? t('Usuń') : t('Wyjdź'))) return;
+  store.groups = store.groups.filter((g) => g.chat !== group.chat);
+  forgetTalk(group.chat);
+  inside.delete(group.chat);
+  if (own) shareGroup(group);
+  else {
+    store.left[group.chat] = true;
+    Direct.send(group.owner, { type: 'leave', chat: group.chat });
+  }
+  await changedStore();
+  closeStrangers();
 }
 
 // --- Start ---
 function openFriends() {
   renderFriends();
   markRead();
-  syncFriends();
 }
 
 function startFriends() {
-  $('friend-add').onsubmit = (e) => {
+  $('link-open').onclick = openLink;
+  $('link-close').onclick = () => $('link').close();
+  // Błąd pokazuje się w oknie, bo powiadomienie byłoby pod nim.
+  const attempt = (fn) => () => fn().catch((e) => { $('link-status').textContent = e.message; });
+  $('link-copy').onclick = () => act($('link-copy'), attempt(copyInvite));
+  $('link-form').onsubmit = (e) => {
     e.preventDefault();
-    act(e.submitter, async () => {
-      const name = $('friend-name').value.trim();
-      const { accepted } = await run('invite', { name });
-      $('friend-add').reset();
-      toast(accepted ? t('{name} jest już Twoim znajomym', { name }) : t('Wysłano zaproszenie do: {name}', { name }));
-    });
+    act(e.submitter, attempt(pasteCode));
   };
 
   $('talk-form').onsubmit = (e) => {
@@ -456,9 +608,9 @@ function startFriends() {
 
   $('talk-join-go').onclick = () => act($('talk-join-go'), async () => {
     store.joined[talk.chat] = true;
-    await saveStore();
-    connect();
-    renderFriends();
+    const group = find(talk.chat);
+    Direct.send(group.owner, { type: 'join', chat: group.chat });
+    await changedStore();
     $('talk-text').focus();
   });
 
@@ -466,34 +618,26 @@ function startFriends() {
   $('group-form').onsubmit = (e) => {
     e.preventDefault();
     act(e.submitter, async () => {
-      const group = editedGroup;
-      const name = $('group-name').value.trim();
       const ids = [...$('group-people').querySelectorAll('input:checked')].map((input) => input.value);
-      if (!group) {
-        const { chat } = await run('groupCreate', { name, ids });
-        $('group').close();
-        await openTalk(chat);
-        return;
-      }
-      const inside = group.members.map((m) => m.id).filter((id) => id !== social.me);
-      try {
-        if (name !== group.name) await api.friendsRun('groupRename', { chat: group.chat, name });
-        for (const id of inside.filter((x) => !ids.includes(x))) await api.friendsRun('groupRemove', { chat: group.chat, id });
-        for (const id of ids.filter((x) => !inside.includes(x))) await api.friendsRun('groupAdd', { chat: group.chat, id });
-        $('group').close();
-      } finally {
-        await syncFriends();
-      }
+      const chat = saveGroup(editedGroup && find(editedGroup.chat), $('group-name').value.trim(), ids);
+      $('group').close();
+      await openTalk(chat);
     });
   };
 
   Stage.onLayout(placeLobbyNames);
   Direct.setHandlers({
-    send: (to, data) => api.friendsRun('signal', { to, data: JSON.stringify(data) }),
-    open: (id) => { deliver(id); Voice.greet(id); },
+    open: opened,
+    close: closed,
     message: (from, message) => { receive(from, message).catch((e) => console.error(e)); },
-    change: () => { Voice.refresh(); renderFriends(); },
+    change: () => { refreshSocial(); Voice.refresh(); renderFriends(); },
+    failed: (problem, member) => {
+      if (member) retry(member);
+      else if ($('link').open) $('link-status').textContent = problem;
+      else toast(problem);
+    },
   });
-  addEventListener('focus', () => { markRead(); syncFriends(); });
-  syncFriends();
+  setInterval(shareMe, 3000);
+  addEventListener('focus', markRead);
+  accountChanged();
 }

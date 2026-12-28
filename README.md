@@ -27,20 +27,22 @@ Kliknij nick pod postacią w lobby, żeby dodać kolejne konto, przełączyć si
 
 W lobby stoi skin wybranego konta. Można go obracać myszą i zmieniać mu pozę, a obok stają dwaj dostępni znajomi.
 
-Lista znajomych, czat i rozmowy działają dopiero po wgraniu `server/friends.php` na hosting jako `https://dayclient.eu/api/friends.php`.
-Potrzebne jest PHP 7.4+ z `pdo_sqlite`. Po wgraniu otwórz ten adres w przeglądarce: ma pokazać `"ok":true`.
-Plik sam zakłada bazę w folderze `friends-data` obok siebie. Nie kasuj go przy aktualizacji i rób jego kopie.
+Znajomi, czat i rozmowy działają bez żadnego serwera DayClient. Launchery łączą się bezpośrednio przez WebRTC, który szyfruje
+czat i głos.
 
-Konto gracza potwierdza Mojang, więc token konta nie trafia na dayclient.eu.
+1. Jedna osoba kopiuje swój kod w **Znajomi → Połącz się ze znajomym** i wysyła go drugiej, np. na Discordzie.
+2. Druga wkleja go w tym samym oknie i odsyła kod odpowiedzi.
+3. Pierwsza wkleja odpowiedź. Nick obu stron potwierdza Mojang, tak jak przy wejściu na serwer gry.
 
-Czat i głos idą bezpośrednio między komputerami graczy przez WebRTC, który je szyfruje. Serwer ich nie widzi. Trzyma nicki,
-UUID, listy znajomych, zaproszenia, blokady, grupy i czas ostatniej aktywności, a przez 2 minuty także dane potrzebne
-do połączenia, w tym adresy IP. Adres IP każdego gracza widzą też publiczne serwery STUN Google i Cloudflare.
-
-- Znajomi i osoby z tych samych grup mogą poznać swoje adresy IP. Do grupy trzeba najpierw dołączyć.
-- Wiadomość dochodzi, gdy obie osoby mają włączony launcher. Do tego czasu czeka u nadawcy.
-- Historia (500 ostatnich wiadomości w rozmowie) leży zaszyfrowana na komputerze gracza, w `chats` w folderze launchera.
+- Po zamknięciu launchera trzeba połączyć się od nowa. Znajomi, grupy i historia zostają.
+- Grupą zarządza jej założyciel. Gdy jest połączony z członkami, jego launcher łączy ich też ze sobą, bez kodów.
+- Wiadomość do niepołączonej osoby czeka u nadawcy do następnego połączenia.
+- Lista znajomych i 500 ostatnich wiadomości z rozmowy leżą zaszyfrowane na komputerze gracza, w `chats` w folderze launchera.
+- Kod zawiera adres IP. Znajomi i osoby z grupy, do której gracz dołączył, mogą poznać jego adres.
+- Swój adres launcher sprawdza na publicznych serwerach STUN Google i Cloudflare.
 - Nie ma serwera pośredniczącego (TURN), więc w części sieci, np. komórkowych, połączenie się nie uda.
+
+Wersja 1.8 używała `friends.php` na dayclient.eu. Można usunąć z hostingu ten plik i folder `friends-data`.
 
 ## Mody
 
