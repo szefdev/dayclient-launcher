@@ -1,5 +1,12 @@
 [
   {
+    "id": "d5672ffb-cc36-435c-a7c1-bedb2ffd9e90",
+    "title": "Dayclient 3.0",
+    "text": "Dayclient version 3.0 has finally been released!\n\nWe added a lot of new features:\n\nNew modules:\n\n- item lock\n- hitbox\n- item physics\n- TNT timer\n- hotbar\n- streamer mode\n- voicechat\n\n- we added voicechat that has a protocol allowing you to talk with people who have simple voicechat without downloading a mod!\n\n- we added downloading mods and txt from Modrinth in the client\n\n- we restored friends! and chats\n\n- we added more FPS to the FPS booster",
+    "date": "2026-12-29T15:22:27.593Z",
+    "image": null
+  },
+  {
     "id": "ee720d76-a7aa-4f8d-a248-cab20c5170ac",
     "title": "Cat/Dog Collection",
     "text": "We launched a new collection and new giveaway for 1x wings cat black and 1x black cat hat\ndiscord : https://discord.com/invite/dayclient",
