@@ -4,6 +4,7 @@ const api = window.launcher;
 
 const query = new URLSearchParams(location.search);
 setLanguage(query.get('lang'));
+document.body.dataset.platform = query.get('platform');
 const LOCALE = language === 'en' ? 'en-GB' : 'pl-PL';
 document.documentElement.lang = language;
 translatePage(document.body);
@@ -202,10 +203,12 @@ $('account-add').onclick = () => {
 
 function renderUpdate({ phase, version, percent }) {
   $('update').hidden = phase === 'none';
-  $('update-install').hidden = phase !== 'ready';
+  $('update-install').hidden = !['ready', 'available'].includes(phase);
+  $('update-install').textContent = phase === 'available' ? t('Pobierz') : t('Zainstaluj teraz');
   $('update-text').textContent = {
     downloading: t('Pobieram wersję {version} ({percent}%)', { version, percent: Math.floor(percent || 0) }),
     ready: t('Wersja {version} jest gotowa. Zainstaluje się po zamknięciu gry lub launchera.', { version }),
+    available: t('Wersja {version} jest już dostępna. Pobierz ją i zainstaluj w miejsce tej.', { version }),
     installing: t('Aktualizuję do wersji {version}. Launcher zaraz uruchomi się ponownie.', { version }),
   }[phase] || '';
 }

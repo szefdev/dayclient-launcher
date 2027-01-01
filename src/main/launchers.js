@@ -13,11 +13,10 @@ const jars = async (dir) => (await fsp.readdir(dir).catch(() => [])).filter((n) 
 const iniValue = (ini, key) => new RegExp(`^${key}=(.*)$`, 'm').exec(ini)?.[1].trim().replace(/^"(.*)"$/, '$1');
 
 /** Oficjalny launcher, a także te, które używają jego folderu, np. TLauncher i SKLauncher. */
-async function official(appData) {
-  const root = path.join(appData, '.minecraft');
+async function official(root) {
   const profiles = Object.values((await jsonFile(path.join(root, 'launcher_profiles.json')))?.profiles ?? {});
   return [
-    { name: '.minecraft', dir: root },
+    { name: path.basename(root), dir: root },
     ...profiles.filter((p) => p?.gameDir).map((p) => ({ name: p.name || path.basename(p.gameDir), dir: p.gameDir })),
     ...(await subfolders(path.join(root, 'versions'))).map((dir) => ({ name: path.basename(dir), dir })),
   ];
@@ -42,18 +41,37 @@ async function gdLauncher(appData) {
 
 const plain = async (root) => (await subfolders(root)).map((dir) => ({ name: path.basename(dir), dir }));
 
+const launchersIn = (data, platform) => [
+  ['Modrinth App', plain(path.join(data, 'ModrinthApp/profiles'))],
+  ['Modrinth App', plain(path.join(data, 'com.modrinth.theseus/profiles'))],
+  ['Prism Launcher', prism(path.join(data, 'PrismLauncher'), 'prismlauncher.cfg')],
+  ['PolyMC', prism(path.join(data, 'PolyMC'), 'polymc.cfg')],
+  ['MultiMC', prism(path.join(data, 'multimc'), 'multimc.cfg')],
+  ['GDLauncher', gdLauncher(data)],
+  ['ATLauncher', plain(path.join(data, platform === 'linux' ? 'atlauncher' : 'ATLauncher', 'instances'))],
+];
+
+/** Gdzie launchery trzymają pliki: na Linuksie w folderze danych albo w piaskownicy Flatpaka. */
+function dataFolders({ appData, home, platform }) {
+  if (platform !== 'linux') return [appData];
+  const flatpaks = ['org.prismlauncher.PrismLauncher', 'org.polymc.PolyMC', 'com.modrinth.ModrinthApp', 'com.atlauncher.ATLauncher', 'io.gdevs.GDLauncher'];
+  return [path.join(home, '.local/share'), appData, ...flatpaks.map((id) => path.join(home, '.var/app', id, 'data'))];
+}
+
+function officialFolders({ appData, home, platform }) {
+  if (platform === 'darwin') return [path.join(appData, 'minecraft')];
+  if (platform === 'linux') return [path.join(home, '.minecraft'), path.join(home, '.var/app/com.mojang.Minecraft/.minecraft')];
+  return [path.join(appData, '.minecraft')];
+}
+
 /** Zwraca instancje, w których są jakieś mody. exclude: folder modów tego launchera. */
-async function findInstances({ appData, home = os.homedir(), exclude }) {
+async function findInstances({ appData, home = os.homedir(), exclude, platform = process.platform }) {
+  const where = { appData, home, platform };
   const sources = [
-    ['Minecraft Launcher', official(appData)],
-    ['Modrinth App', plain(path.join(appData, 'ModrinthApp/profiles'))],
-    ['Modrinth App', plain(path.join(appData, 'com.modrinth.theseus/profiles'))],
+    ...officialFolders(where).map((root) => ['Minecraft Launcher', official(root)]),
     ['CurseForge', plain(path.join(home, 'curseforge/minecraft/Instances'))],
-    ['Prism Launcher', prism(path.join(appData, 'PrismLauncher'), 'prismlauncher.cfg')],
-    ['PolyMC', prism(path.join(appData, 'PolyMC'), 'polymc.cfg')],
-    ['MultiMC', prism(path.join(appData, 'multimc'), 'multimc.cfg')],
-    ['GDLauncher', gdLauncher(appData)],
-    ['ATLauncher', plain(path.join(appData, 'ATLauncher/instances'))],
+    ['CurseForge', plain(path.join(home, 'Documents/curseforge/minecraft/Instances'))],
+    ...dataFolders(where).flatMap((data) => launchersIn(data, platform)),
   ];
   const found = [];
   const seen = new Set([path.resolve(exclude)]);

@@ -23,6 +23,7 @@ const { Wardrobe } = require('./wardrobe');
 const { Instances, VERSIONS, hasClient } = require('./instances');
 const { t, setLanguage, LANGUAGES } = require('../renderer/i18n');
 
+const DOWNLOAD_PAGE = 'https://github.com/szefdev/dayclient-launcher/releases/latest';
 const ICON = path.join(__dirname, '../renderer/icon.png');
 const ROOT = process.env.DAYCLIENT_ROOT || path.join(app.getPath('appData'), '.dayclient');
 const BUNDLED_MODS = app.isPackaged
@@ -622,12 +623,15 @@ function friendly(e) {
 }
 
 function startUpdater() {
-  if (!app.isPackaged || process.platform !== 'win32') return;
+  if (!app.isPackaged) return;
+  // macOS podmienia tylko aplikacje z płatnym podpisem Apple, a pakiet .deb wymaga hasła administratora.
+  const automatic = process.platform === 'win32' || Boolean(process.env.APPIMAGE);
   const { autoUpdater } = require('electron-updater');
   autoUpdater.logger = fileLogger(path.join(dirs.logs, 'update.log'));
   updater = createUpdater({
     autoUpdater,
     attemptFile: path.join(ROOT, 'update-attempt'),
+    openDownload: automatic ? null : () => shell.openExternal(DOWNLOAD_PAGE),
     isIdle: () => state.phase === 'idle' && working === 0,
     onStatus: (next) => {
       update = { ...(next.phase === 'none' ? {} : update), ...next };
@@ -639,14 +643,14 @@ function startUpdater() {
 
 /** Zmiana języka wczytuje okno od nowa i wraca na tę samą stronę. */
 function loadPage(page = 'play') {
-  window?.loadFile(path.join(__dirname, '../renderer/index.html'), { query: { lang: settings.language, page } });
+  window?.loadFile(path.join(__dirname, '../renderer/index.html'), { query: { lang: settings.language, page, platform: process.platform } });
 }
 
 function createWindow() {
   window = new BrowserWindow({
     width: 1160, height: 740, minWidth: 900, minHeight: 600, title: 'DayClient Launcher', icon: ICON,
     backgroundColor: '#12141f', autoHideMenuBar: true,
-    titleBarStyle: 'hidden', titleBarOverlay: { color: '#00000000', symbolColor: '#ffffff', height: 44 },
+    titleBarStyle: 'hidden', trafficLightPosition: { x: 16, y: 14 }, titleBarOverlay: { color: '#00000000', symbolColor: '#ffffff', height: 44 },
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'), sandbox: true, contextIsolation: true, nodeIntegration: false,
     },
@@ -668,7 +672,9 @@ if (!app.requestSingleInstanceLock()) {
     window.focus();
   });
   app.whenReady().then(async () => {
-    Menu.setApplicationMenu(null);
+    // Na macOS bez menu nie działają skróty takie jak Cmd+C i Cmd+V.
+    Menu.setApplicationMenu(process.platform === 'darwin'
+      ? Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, { role: 'windowMenu' }]) : null);
     download.configure({ fetch: (url, options) => net.fetch(url, options), userAgent: `DayClient-Launcher/${app.getVersion()}` });
     session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
     await loadSettings();

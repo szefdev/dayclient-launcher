@@ -55,6 +55,19 @@ test('nieudana instalacja nie restartuje launchera w kółko', async (t) => {
   assert.equal(env.installs, 2);
 });
 
+test('bez możliwości podmiany tylko mówi o nowej wersji', async () => {
+  const autoUpdater = new EventEmitter();
+  const statuses = [];
+  let opened = 0;
+  const updater = createUpdater({ autoUpdater, attemptFile: '', isIdle: () => false, onStatus: (s) => statuses.push(s), openDownload: () => { opened++; } });
+  autoUpdater.emit('update-available', { version: '2.0.0' });
+  autoUpdater.emit('error', new Error('x'));
+  assert.deepEqual([autoUpdater.autoDownload, autoUpdater.autoInstallOnAppQuit], [false, false]);
+  assert.deepEqual(statuses, [{ phase: 'available', version: '2.0.0' }]);
+  await updater.install();
+  assert.equal(opened, 1);
+});
+
 test('ponawia sprawdzanie, gdy internet jeszcze nie działa', async () => {
   let calls = 0;
   const autoUpdater = Object.assign(new EventEmitter(), {

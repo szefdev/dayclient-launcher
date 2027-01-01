@@ -1,7 +1,7 @@
-name: Zbuduj exe
+name: Zbuduj instalatory
 
-# Każda nowa wersja (Releases -> Draft a new release -> nowy tag) buduje instalator
-# i dokłada go do tej wersji. "Run workflow" buduje exe na próbę, bez wydania.
+# Każda nowa wersja (Releases -> Draft a new release -> nowy tag) buduje instalatory
+# na Windowsa, macOS i Linuxa i dokłada je do tej wersji. "Run workflow" buduje je na próbę, bez wydania.
 on:
   push:
     tags: ['*']
@@ -10,6 +10,7 @@ on:
 permissions:
   contents: write
 
+# Każdy system ma osobne zadanie, więc błąd na jednym nie zatrzymuje plików dla pozostałych.
 jobs:
   windows:
     runs-on: windows-latest
@@ -40,10 +41,11 @@ jobs:
           if (-not $app) { throw 'Brak zainstalowanego launchera' }
       - uses: actions/upload-artifact@v4
         with:
-          name: DayClient-Launcher
-          path: dist/*.exe
+          name: DayClient-Launcher-windows
+          path: |
+            dist/*.exe
           if-no-files-found: error
-      - name: Dodaj exe do wydania
+      - name: Dodaj pliki do wydania
         if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -53,3 +55,80 @@ jobs:
           gh release upload "$TAG" dist/*.exe --clobber
           # latest.yml na końcu: dopiero z nim launchery graczy widzą nową wersję.
           gh release upload "$TAG" dist/latest.yml --clobber
+
+  macos:
+    runs-on: macos-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - name: Ustaw wersję z tagu
+        if: github.ref_type == 'tag'
+        env:
+          TAG: ${{ github.ref_name }}
+        run: npm version "$(node scripts/release-version.js "$TAG")" --no-git-tag-version --allow-same-version
+      - run: npm run dist:mac
+      - name: Sprawdź, czy launcher z obrazu działa
+        run: ./scripts/test-dmg.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DayClient-Launcher-macos
+          path: |
+            dist/*.dmg
+          if-no-files-found: error
+      - name: Dodaj pliki do wydania
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --verify-tag --generate-notes || gh release view "$TAG" >/dev/null
+          gh release upload "$TAG" dist/*.dmg --clobber
+          # latest-mac.yml na końcu: dopiero z nim launchery graczy widzą nową wersję.
+          gh release upload "$TAG" dist/latest-mac.yml --clobber
+
+  linux:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - name: Ustaw wersję z tagu
+        if: github.ref_type == 'tag'
+        env:
+          TAG: ${{ github.ref_name }}
+        run: npm version "$(node scripts/release-version.js "$TAG")" --no-git-tag-version --allow-same-version
+      - run: npm run dist:linux
+      - name: Sprawdź, czy oba pakiety działają
+        run: ./scripts/test-linux.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DayClient-Launcher-linux
+          path: |
+            dist/*.AppImage
+            dist/*.deb
+          if-no-files-found: error
+      - name: Dodaj pliki do wydania
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --verify-tag --generate-notes || gh release view "$TAG" >/dev/null
+          gh release upload "$TAG" dist/*.AppImage dist/*.deb --clobber
+          # latest-linux.yml na końcu: dopiero z nim launchery graczy widzą nową wersję.
+          gh release upload "$TAG" dist/latest-linux.yml --clobber

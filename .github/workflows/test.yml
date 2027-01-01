@@ -26,3 +26,56 @@ jobs:
           name: zrzut-ekranu
           path: screenshot.png
           if-no-files-found: ignore
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run dist:mac
+        env:
+          # Podpis jest lokalny, bez certyfikatu i haseł, więc w pull requeście niczego nie ujawnia.
+          CSC_FOR_PULL_REQUEST: true
+      - name: Sprawdź launcher z obrazu
+        run: ./scripts/test-dmg.sh
+      - name: Uruchom prawdziwą grę
+        run: node scripts/smoke.js "$RUNNER_TEMP/gra"
+        env:
+          SMOKE_SECONDS: 60
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: zrzut-ekranu-macos
+          path: |
+            screenshot*.png
+            dist/latest-*.yml
+          if-no-files-found: ignore
+
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run dist:linux
+      - name: Sprawdź oba pakiety
+        run: ./scripts/test-linux.sh
+      - name: Sprawdź samoczynną aktualizację
+        run: xvfb-run -a ./scripts/test-update-linux.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: zrzut-ekranu-linux
+          path: |
+            screenshot*.png
+            dist/latest-*.yml
+          if-no-files-found: ignore

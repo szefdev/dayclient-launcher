@@ -22,6 +22,8 @@ const EN = {
   'Okno Minecrafta zaraz się pojawi': 'The Minecraft window will appear shortly',
   'Minecraft działa': 'Minecraft is running',
   'Zainstaluj teraz': 'Install now',
+  'Wersja {version} jest już dostępna. Pobierz ją i zainstaluj w miejsce tej.': 'Version {version} is available. Download it and install it over this one.',
+  'Pobierz': 'Download',
   'Pobieram wersję {version} ({percent}%)': 'Downloading version {version} ({percent}%)',
   'Wersja {version} jest gotowa. Zainstaluje się po zamknięciu gry lub launchera.': 'Version {version} is ready. It will install when you close the game or the launcher.',
   'Aktualizuję do wersji {version}. Launcher zaraz uruchomi się ponownie.': 'Updating to version {version}. The launcher will restart in a moment.',

@@ -10,7 +10,9 @@
   "scripts": {
     "start": "electron .",
     "test": "node --test test/*.test.js",
-    "dist": "electron-builder --win nsis --x64 --publish never"
+    "dist": "electron-builder --win nsis --x64 --publish never",
+    "dist:mac": "electron-builder --mac --universal --publish never",
+    "dist:linux": "electron-builder --linux --x64 --publish never"
   },
   "devDependencies": {
     "electron": "45.8.2",
@@ -58,9 +60,43 @@
     "electronLanguages": [
       "pl",
       "en-US"
-    ]
+    ],
+    "toolsets": {
+      "appimage": "1.0.3"
+    },
+    "mac": {
+      "icon": "build/icon.png",
+      "category": "public.app-category.games",
+      "target": [
+        "dmg"
+      ],
+      "identity": "-",
+      "hardenedRuntime": false,
+      "artifactName": "DayClient-Launcher-${version}-macOS.${ext}"
+    },
+    "dmg": {
+      "title": "DayClient Launcher"
+    },
+    "linux": {
+      "icon": "build/icon.png",
+      "category": "Game",
+      "maintainer": "DayClient",
+      "synopsis": "Launcher Minecrafta z modem DayClient",
+      "executableName": "dayclient-launcher",
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "artifactName": "DayClient-Launcher-${version}-Linux.${ext}",
+      "syncDesktopName": true
+    },
+    "appImage": {
+      "artifactName": "DayClient-Launcher-Linux.${ext}"
+    }
   },
   "dependencies": {
     "electron-updater": "^6.8.11"
-  }
+  },
+  "homepage": "https://github.com/szefdev/dayclient-launcher",
+  "desktopName": "dayclient-launcher.desktop"
 }
