@@ -3,17 +3,28 @@
 Launcher Minecrafta 1.21.11 (Fabric) z modem DayClient i instancjami od 1.20.1 do 1.21.11. Sam pobiera Javę, grę, Fabric i Fabric API.
 Do gry potrzebne jest konto Microsoft z kupionym Minecraftem Java.
 
-## Nowa wersja z plikiem exe
+## Nowa wersja na Windowsa, macOS i Linuxa
 
 1. Na GitHubie wejdź w **Releases → Draft a new release**.
 2. W **Choose a tag** wpisz nowy numer, np. `v1.0.1`, i wybierz **Create new tag**.
-3. Kliknij **Publish release**. Po kilku minutach w wydaniu pojawi się `DayClient-Launcher-Setup-1.0.1.exe`.
+3. Kliknij **Publish release**. Po kilku minutach w wydaniu pojawią się pliki:
 
-Launchery graczy (od wydania z automatyczną aktualizacją) same wykryją nowe wydanie, pobiorą je i uruchomią się ponownie. Warunki:
+| System | Plik | Nowe wersje |
+| --- | --- | --- |
+| Windows | `DayClient-Launcher-Setup-1.0.1.exe` | same |
+| macOS (Apple Silicon i Intel) | `DayClient-Launcher-1.0.1-macOS.dmg` | launcher pokazuje przycisk **Pobierz** |
+| Linux, każda dystrybucja | `DayClient-Launcher-Linux.AppImage` | same |
+| Ubuntu, Debian, Mint | `DayClient-Launcher-1.0.1-Linux.deb` | launcher pokazuje przycisk **Pobierz** |
+
+Wersja na macOS nie ma płatnego podpisu Apple, więc system blokuje pierwsze uruchomienie. Gracz przeciąga launcher do **Aplikacji**, próbuje go
+otworzyć, a potem w **Ustawienia systemowe → Prywatność i ochrona** klika **Otwórz mimo to**. Na Linuksie plik AppImage trzeba najpierw
+oznaczyć jako wykonywalny.
+
+Launchery na Windowsie i z pliku AppImage same wykryją nowe wydanie, pobiorą je i uruchomią się ponownie. Warunki:
 repozytorium jest publiczne, numer jest wyższy od poprzedniego, a wydanie nie jest oznaczone jako „pre-release”.
-Nie usuwaj z wydania pliku `latest.yml`, bo z niego launcher odczytuje numer wersji.
+Nie usuwaj z wydania plików `latest.yml`, `latest-mac.yml` i `latest-linux.yml`, bo z nich launcher odczytuje numer wersji.
 
-Exe na próbę, bez wydania: **Actions → Zbuduj exe → Run workflow**.
+Instalatory na próbę, bez wydania: **Actions → Zbuduj instalatory → Run workflow**.
 
 ## Nowa wersja moda
 
@@ -83,7 +94,8 @@ Tłumaczenia są w `src/renderer/i18n.js`: kluczem jest polski tekst z kodu. Tes
 npm install
 npm start        # uruchamia launcher
 npm test         # testy
-npm run dist     # buduje exe (na Windows)
+npm run dist     # buduje exe (na Windows), a dist:mac i dist:linux pozostałe instalatory
+node scripts/test-app.js <plik launchera>   # otwiera zbudowany launcher i robi zrzut ekranu
 node scripts/smoke.js /tmp/test   # prawdziwy start gry w trybie demo
 ```
 

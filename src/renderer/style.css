@@ -60,6 +60,7 @@ body:not([data-page=play]) #veil { background-color: color-mix(in srgb, var(--de
 
 /* Pasek okna i menu */
 #topbar { position: fixed; inset: 0 0 auto; z-index: 2; display: flex; align-items: center; gap: 10px; height: 44px; padding-left: 26px; font-weight: 600; -webkit-app-region: drag; }
+body[data-platform=darwin] #topbar { padding-left: 92px; }
 #topbar img { width: 24px; height: 24px; }
 nav { position: fixed; z-index: 1; top: 44px; bottom: 0; left: 0; display: flex; flex-direction: column; justify-content: center; gap: 8px; width: 100px; padding: 0 10px 44px; }
 nav button { flex-direction: column; gap: 4px; height: 64px; padding: 0; background: none; font-size: 11px; color: var(--soft); }

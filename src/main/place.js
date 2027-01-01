@@ -1,5 +1,6 @@
 'use strict';
 /** Rozpoznaje, gdzie jest gracz: w menu gry, we własnym świecie czy na serwerze. */
+const fsp = require('node:fs/promises');
 const dns = require('node:dns/promises');
 const { execFile } = require('node:child_process');
 
@@ -24,15 +25,37 @@ function readPlace(line) {
   return null;
 }
 
-/** Porty, z którymi łączy się proces. Tylko Windows, bo tylko tam działa launcher graczy. */
-function remotePorts(pid) {
-  if (process.platform !== 'win32') return Promise.reject(new Error('Nieobsługiwany system'));
-  return new Promise((resolve, reject) => {
-    execFile('netstat', ['-ano'], { windowsHide: true, timeout: 10_000, maxBuffer: 16 * 1024 * 1024 }, (error, out) => {
-      if (error) reject(error);
-      else resolve(parseNetstat(out, pid));
-    });
+const run = (command, args) => new Promise((resolve, reject) => {
+  execFile(command, args, { windowsHide: true, timeout: 10_000, maxBuffer: 16 * 1024 * 1024 }, (error, out) => {
+    // lsof kończy się kodem 1, gdy proces nie ma żadnych połączeń.
+    if (error && !(command.endsWith('lsof') && error.code === 1)) reject(error);
+    else resolve(out);
   });
+});
+
+/** Porty, z którymi łączy się proces. */
+async function remotePorts(pid) {
+  if (process.platform === 'win32') return parseNetstat(await run('netstat', ['-ano']), pid);
+  if (process.platform === 'darwin') return parseLsof(await run('/usr/sbin/lsof', ['-nP', '-a', '-p', String(pid), '-iTCP', '-sTCP:ESTABLISHED', '-Fn']));
+  return linuxPorts(pid);
+}
+
+/** Linie z adresami wyglądają tak: n192.168.0.2:50000->83.1.2.3:25565 */
+const parseLsof = (text) => new Set([...text.matchAll(/^n.*->.*:(\d+)$/gm)].map((m) => Number(m[1])));
+
+/** /proc/<pid>/fd mówi, które gniazda ma proces, a /proc/<pid>/net/tcp, z czym są połączone. */
+async function linuxPorts(pid) {
+  const links = await Promise.all((await fsp.readdir(`/proc/${pid}/fd`)).map((fd) => fsp.readlink(`/proc/${pid}/fd/${fd}`).catch(() => '')));
+  const own = new Set(links.map((link) => /^socket:\[(\d+)\]$/.exec(link)?.[1]).filter(Boolean));
+  const ports = new Set();
+  for (const table of ['tcp', 'tcp6']) {
+    const text = await fsp.readFile(`/proc/${pid}/net/${table}`, 'utf8').catch(() => '');
+    for (const line of text.split('\n').slice(1)) {
+      const [, , remote, state, , , , , , inode] = line.trim().split(/\s+/);
+      if (state === '01' && own.has(inode)) ports.add(parseInt(remote.split(':').pop(), 16));
+    }
+  }
+  return ports;
 }
 
 /** Nazwy stanów zależą od języka Windowsa, więc liczą się tylko adres i numer procesu. */
@@ -103,4 +126,4 @@ function createPlaceTracker({ onPlace, ports = remotePorts, resolvePorts = serve
   };
 }
 
-module.exports = { createPlaceTracker, readPlace, parseNetstat, remotePorts };
+module.exports = { createPlaceTracker, readPlace, parseNetstat, parseLsof, remotePorts };

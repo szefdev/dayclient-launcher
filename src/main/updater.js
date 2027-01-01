@@ -28,17 +28,18 @@ function fileLogger(file) {
 
 /**
  * isIdle(): czy można teraz zrestartować launcher.
+ * openDownload(): podane tam, gdzie launcher nie może sam się podmienić. Wtedy tylko mówi o nowej wersji.
  * attemptFile: wersja, którą już próbowano zainstalować. Bez tego nieudana instalacja
  * restartowałaby launcher w kółko.
  */
-function createUpdater({ autoUpdater, attemptFile, isIdle, onStatus, noticeMs = NOTICE_MS, retryMs = RETRY_MS }) {
+function createUpdater({ autoUpdater, attemptFile, isIdle, onStatus, openDownload = null, noticeMs = NOTICE_MS, retryMs = RETRY_MS }) {
   let ready = null; // pobrana wersja
   let automatic = false;
   let installing = false;
   let downloading = false;
 
-  autoUpdater.autoDownload = true;
-  autoUpdater.autoInstallOnAppQuit = true;
+  autoUpdater.autoDownload = !openDownload;
+  autoUpdater.autoInstallOnAppQuit = !openDownload;
   autoUpdater.disableDifferentialDownload = true;
 
   /** Tuż po włączeniu komputera internet może jeszcze nie działać, więc nieudaną próbę ponawia. */
@@ -73,11 +74,16 @@ function createUpdater({ autoUpdater, attemptFile, isIdle, onStatus, noticeMs = 
   const installWhenIdle = () => (ready && automatic && isIdle() ? install() : Promise.resolve());
 
   autoUpdater.on('update-available', ({ version }) => {
+    if (openDownload) {
+      onStatus({ phase: 'available', version });
+      return;
+    }
     downloading = true;
     onStatus({ phase: 'downloading', version, percent: 0 });
   });
   autoUpdater.on('download-progress', ({ percent }) => onStatus({ phase: 'downloading', percent }));
   autoUpdater.on('error', () => {
+    if (openDownload) return;
     downloading = false;
     installing = false;
     onStatus(ready ? { phase: 'ready', version: ready } : { phase: 'none' });
@@ -97,6 +103,7 @@ function createUpdater({ autoUpdater, attemptFile, isIdle, onStatus, noticeMs = 
       setInterval(() => check(), CHECK_EVERY_MS).unref();
     },
     install: () => {
+      if (openDownload) return openDownload();
       if (!isIdle()) throw new Error(t('Poczekaj, aż gra się zakończy albo skończy się pobieranie.'));
       return install();
     },

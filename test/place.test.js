@@ -2,11 +2,12 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { once } = require('node:events');
+const { spawn } = require('node:child_process');
 const fsp = require('node:fs/promises');
 const net = require('node:net');
 const os = require('node:os');
 const path = require('node:path');
-const { createPlaceTracker, readPlace, parseNetstat, remotePorts } = require('../src/main/place');
+const { createPlaceTracker, readPlace, parseNetstat, parseLsof, remotePorts } = require('../src/main/place');
 const { lineReader } = require('../src/main/runner');
 
 const CONNECT = '[19:42:30] [Render thread/INFO]: Connecting to play.serwer.pl, 25565';
@@ -86,7 +87,11 @@ test('czyta polski wynik netstat', () => {
   assert.deepEqual([...parseNetstat(text, 7)], [25565, 25600]);
 });
 
-test('widzi prawdziwe połączenie procesu', { skip: process.platform !== 'win32' }, async (t) => {
+test('czyta porty z lsof', () => {
+  assert.deepEqual([...parseLsof('p7\nf12\nn192.168.0.2:50000->83.1.2.3:25565\nf13\nn[::1]:50001->[2001:db8::1]:25600\nn*:80\n')], [25565, 25600]);
+});
+
+test('widzi prawdziwe połączenie procesu', async (t) => {
   const server = net.createServer().listen(0, '127.0.0.1');
   await once(server, 'listening');
   const { port } = server.address();
@@ -94,7 +99,10 @@ test('widzi prawdziwe połączenie procesu', { skip: process.platform !== 'win32
   t.after(() => { socket.destroy(); server.close(); });
   await once(socket, 'connect');
   assert.equal((await remotePorts(process.pid)).has(port), true);
-  assert.equal((await remotePorts(process.pid + 100_000)).has(port), false);
+  const other = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)']);
+  t.after(() => other.kill());
+  await once(other, 'spawn');
+  assert.equal((await remotePorts(other.pid)).has(port), false);
 });
 
 test('podaje tylko nowe i pełne linie logu', async (t) => {
