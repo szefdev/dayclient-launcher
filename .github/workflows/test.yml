@@ -38,6 +38,9 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run dist:mac
+        env:
+          # Podpis jest lokalny, bez certyfikatu i haseł, więc w pull requeście niczego nie ujawnia.
+          CSC_FOR_PULL_REQUEST: true
       - name: Sprawdź launcher z obrazu
         run: ./scripts/test-dmg.sh
       - name: Uruchom prawdziwą grę
