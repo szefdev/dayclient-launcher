@@ -7,6 +7,7 @@
  * Własny identyfikator z Azure wymaga zgody Mojang: https://aka.ms/mce-reviewappid
  */
 const { request } = require('./download');
+const crypto = require('node:crypto');
 const { t } = require('../renderer/i18n');
 
 const CLIENT_ID = '00000000402b5328';
@@ -117,9 +118,11 @@ function skinUrl(profile) {
 const loginWithCode = async (code) =>
   minecraftAccount(await microsoftToken({ code, grant_type: 'authorization_code', redirect_uri: REDIRECT }));
 
+const hasFreshToken = (account) => account.expiresAt - Date.now() > 6 * 3600_000;
+
 /** Odświeża token, jeśli zostało mu mniej niż 6 godzin. */
 async function freshAccount(account) {
-  if (account.expiresAt - Date.now() > 6 * 3600_000) return account;
+  if (hasFreshToken(account)) return account;
   const ms = await microsoftToken({ refresh_token: account.refreshToken, grant_type: 'refresh_token' });
   return minecraftAccount({ ...ms, refresh_token: ms.refresh_token || account.refreshToken });
 }
@@ -130,4 +133,22 @@ async function withProfile(account) {
   return profile.ok ? { ...account, name: profile.data.name, skin: skinUrl(profile.data) } : account;
 }
 
-module.exports = { authorizeUrl, parseRedirect, loginWithCode, freshAccount, withProfile, AuthError };
+/** Zakłada skin na konto i zwraca konto z jego adresem. */
+async function uploadSkin(account, png, slim) {
+  const boundary = `----dayclient${crypto.randomUUID()}`;
+  const body = Buffer.concat([
+    Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="variant"\r\n\r\n${slim ? 'slim' : 'classic'}\r\n`
+      + `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="skin.png"\r\nContent-Type: image/png\r\n\r\n`),
+    png, Buffer.from(`\r\n--${boundary}--\r\n`),
+  ]);
+  const res = await request('https://api.minecraftservices.com/minecraft/profile/skins', {
+    method: 'POST', body, signal: AbortSignal.timeout(30_000),
+    headers: { Accept: 'application/json', Authorization: `Bearer ${account.accessToken}`, 'Content-Type': `multipart/form-data; boundary=${boundary}` },
+  });
+  if (res.status === 401) throw new AuthError(t('Sesja wygasła. Zaloguj się ponownie.'), { relogin: true });
+  if (res.status === 429) throw new AuthError(t('Zmieniasz skin za często. Odczekaj minutę i spróbuj ponownie.'));
+  if (!res.ok) throw new AuthError(t('Minecraft nie przyjął tego skina ({code}).', { code: res.status }));
+  return { ...account, skin: skinUrl(await res.json()) };
+}
+
+module.exports = { uploadSkin, hasFreshToken, authorizeUrl, parseRedirect, loginWithCode, freshAccount, withProfile, AuthError };

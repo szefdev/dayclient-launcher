@@ -1,6 +1,6 @@
 # DayClient Launcher
 
-Launcher Minecrafta 1.21.11 (Fabric) z modem DayClient. Sam pobiera Javę, grę, Fabric i Fabric API.
+Launcher Minecrafta 1.21.11 (Fabric) z modem DayClient i instancjami od 1.20.1 do 1.21.11. Sam pobiera Javę, grę, Fabric i Fabric API.
 Do gry potrzebne jest konto Microsoft z kupionym Minecraftem Java.
 
 ## Nowa wersja z plikiem exe
@@ -23,6 +23,22 @@ Podmień plik w `resources/mods/` (musi tam być dokładnie jeden `.jar`) i zró
 
 Kliknij nick pod postacią w lobby, żeby dodać kolejne konto, przełączyć się albo wylogować. Gra uruchamia się na wybranym koncie.
 
+## Instancje
+
+Każda instancja ma osobne światy, mody i ustawienia, a pliki gry i Java są wspólne. Instancja DayClient jest zawsze i zostaje w folderze
+`instance/`, a pozostałe są w `instances/`. Mod DayClient dostają tylko instancje 1.21.11. Inne wersje uruchamiają się z Fabric i Fabric API.
+Lista wersji jest w `src/main/instances.js`. Usunięta instancja trafia do kosza.
+
+## Skiny
+
+Zakładka **Skiny** przechowuje skiny z plików `.png` i pobrane po nicku gracza. **Załóż** ustawia skin na koncie Microsoft, więc widzą go
+wszyscy gracze. Poprzedni skin zostaje w zakładce. Inni zobaczą zmianę po ponownym wejściu na serwer.
+
+## Szybki start
+
+Launcher sprawdza wszystkie pliki gry raz na dobę, po nieudanym starcie i przy **Napraw pliki**. W pozostałych przypadkach startuje od razu.
+Raz po pobraniu Javy tworzy też jej archiwum klas (`-Xshare:dump`), którego wersja Mojangu nie ma.
+
 ## Lobby
 
 Tłem lobby jest wioska nad jeziorem z Minecrafta, inna o świcie, w dzień, o zmierzchu i w nocy. Stoją w niej zapisane konta, najwyżej pięć.
@@ -33,14 +49,14 @@ Zdjęcia w `src/renderer/world/` zrobiono w grze 1.21.11. Po podmianie na inne u
 ## Mody
 
 Launcher przyjmuje mody z Modrinth i z plików `.jar`. Brakujące zależności dociąga sam z Modrinth.
-Plików, które nie są modami na Fabric 1.21.11, nie dodaje. Aktualizacja pomija mody, których nowa wersja
+Plików, które nie są modami na Fabric w wersji wybranej instancji, nie dodaje. Aktualizacja pomija mody, których nowa wersja
 kłóci się z innymi zainstalowanymi.
 
 Z Modrinth można też dodawać resource packi, które od razu włączają się w grze, i modpacki. Modpack jest najwyżej jeden naraz,
 a jego usunięcie przywraca mody i pliki gracza sprzed instalacji.
 
 **Przenieś z innego launchera** kopiuje mody z Minecraft Launchera, Modrinth App, CurseForge, Prism Launchera, PolyMC,
-MultiMC, GDLaunchera i ATLaunchera albo ze wskazanego folderu. Mody na inną wersję gry zamienia na wersje dla 1.21.11.
+MultiMC, GDLaunchera i ATLaunchera albo ze wskazanego folderu. Mody na inną wersję gry zamienia na wersje dla wybranej instancji.
 
 ## Aktualności i panel admina
 
@@ -76,6 +92,8 @@ node scripts/smoke.js /tmp/test   # prawdziwy start gry w trybie demo
 - `src/main/resourcepacks.js` i `src/main/modpack.js` obsługują resource packi i modpacki
 - `src/main/jar.js` czyta wymagania zapisane w pliku moda
 - `src/main/github.js` zapisuje w repozytorium treści z panelu admina
+- `src/main/instances.js` pamięta instancje
+- `src/main/wardrobe.js` przechowuje i zakłada skiny
 - `src/main/skins.js` pobiera skiny do lobby
 - `src/main/news.js` obsługuje aktualności
 - `src/main/discord.js` wysyła status do Discorda

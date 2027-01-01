@@ -32,6 +32,8 @@
     <symbol id="i-import" viewBox="0 0 24 24"><path d="M12 3v12" /> <path d="m8 11 4 4 4-4" /> <path d="M8 5H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-4" /></symbol>
     <symbol id="i-gamepad-2" viewBox="0 0 24 24"><line x1="6" x2="10" y1="11" y2="11" /> <line x1="8" x2="8" y1="9" y2="13" /> <line x1="15" x2="15.01" y1="12" y2="12" /> <line x1="18" x2="18.01" y1="10" y2="10" /> <path d="M17.32 5H6.68a4 4 0 0 0-3.978 3.59c-.006.052-.01.101-.017.152C2.604 9.416 2 14.456 2 16a3 3 0 0 0 3 3c1 0 1.5-.5 2-1l1.414-1.414A2 2 0 0 1 9.828 16h4.344a2 2 0 0 1 1.414.586L17 18c.5.5 1 1 2 1a3 3 0 0 0 3-3c0-1.545-.604-6.584-.685-7.258-.007-.05-.011-.1-.017-.151A4 4 0 0 0 17.32 5z" /></symbol>
     <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5" /></symbol>
+    <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z" /> <path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12" /> <path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17" /></symbol>
+    <symbol id="i-shirt" viewBox="0 0 24 24"><path d="M20.38 3.46 16 2a4 4 0 0 1-8 0L3.62 3.46a2 2 0 0 0-1.34 2.23l.58 3.47a1 1 0 0 0 .99.84H6v10c0 1.1.9 2 2 2h8a2 2 0 0 0 2-2V10h2.15a1 1 0 0 0 .99-.84l.58-3.47a2 2 0 0 0-1.34-2.23z" /></symbol>
   </svg>
 
   <canvas id="scene" aria-hidden="true"></canvas>
@@ -47,7 +49,9 @@
   <nav aria-label="Menu">
     <button data-page="play" aria-current="page"><svg><use href="#i-gamepad-2"/></svg>Lobby</button>
     <button data-page="news"><svg><use href="#i-newspaper"/></svg>Aktualności</button>
+    <button data-page="instances"><svg><use href="#i-layers"/></svg>Instancje</button>
     <button data-page="mods"><svg><use href="#i-puzzle"/></svg>Mody</button>
+    <button data-page="skins"><svg><use href="#i-shirt"/></svg>Skiny</button>
     <button data-page="settings"><svg><use href="#i-settings"/></svg>Ustawienia</button>
   </nav>
 
@@ -61,8 +65,8 @@
         <button id="account-add"><svg><use href="#i-plus"/></svg>Dodaj konto</button>
       </div>
       <div class="hero">
-        <h1>DayClient</h1>
-        <p id="versions"></p>
+        <h1 id="instance-title">DayClient</h1>
+        <button id="instance" title="Zmień instancję"><span id="instance-name"></span><svg><use href="#i-chevron-down"/></svg></button>
         <button id="play"><span id="play-fill"></span><svg><use href="#i-play"/></svg><span id="play-label">Graj</span></button>
         <p id="progress-label" role="status"></p>
       </div>
@@ -113,9 +117,31 @@
       </div>
     </section>
 
+    <section id="page-instances" hidden>
+      <header>
+        <h2>Instancje</h2>
+        <button id="instance-new" class="primary"><svg><use href="#i-plus"/></svg>Nowa instancja</button>
+      </header>
+      <p class="lead">Każda instancja ma osobne światy, mody i ustawienia. Mod DayClient działa na wersji 1.21.11, a inne wersje uruchamiają się z samym Fabric.</p>
+      <ul id="instances"></ul>
+    </section>
+
+    <section id="page-skins" hidden>
+      <header><h2>Skiny</h2></header>
+      <form id="skin-form" class="tools">
+        <button id="skin-file" type="button" class="primary"><svg><use href="#i-file-plus"/></svg>Dodaj plik .png</button>
+        <label class="search"><svg><use href="#i-search"/></svg><input id="skin-nick" maxlength="16" placeholder="Nick gracza, którego skin chcesz" aria-label="Nick gracza" autocomplete="off" spellcheck="false" required></label>
+        <button>Pobierz skin</button>
+      </form>
+      <ul id="skins"></ul>
+    </section>
+
     <section id="page-mods" hidden>
       <header>
-        <h2>Mody</h2>
+        <div>
+          <h2>Mody</h2>
+          <p id="mods-instance"></p>
+        </div>
         <div class="choice" role="radiogroup" aria-label="Rodzaj dodatków">
           <label><input type="radio" name="kind" value="mod" checked><span>Mody</span></label>
           <label><input type="radio" name="kind" value="resourcepack"><span>Resource packi</span></label>
@@ -179,6 +205,24 @@
       <div class="setting">
         <div><h3><label for="memory">Pamięć RAM</label></h3><p>Do samego DayClienta wystarczą 4 GB. Przy wielu modach daj 6 GB lub więcej.</p></div>
         <div class="control"><output id="memory-value" for="memory"></output><input id="memory" type="range" min="2048" step="512"></div>
+      </div>
+
+      <div class="setting">
+        <div><h3>Kolor launchera</h3><p>Kolor przycisków i zaznaczeń. Auto dobiera go do pory dnia.</p></div>
+        <div class="control">
+          <div id="accents" class="choice" role="radiogroup" aria-label="Kolor launchera"></div>
+        </div>
+      </div>
+
+      <div class="setting">
+        <div><h3>Tło</h3><p>W miejsce świata Minecrafta możesz wstawić własne zdjęcie, na przykład zrzut ekranu z gry.</p></div>
+        <div class="control row">
+          <div class="choice" role="radiogroup" aria-label="Tło">
+            <label><input type="radio" name="background" value="world"><span>Minecraft</span></label>
+            <label><input type="radio" name="background" value="own"><span>Własne zdjęcie</span></label>
+          </div>
+          <button id="background-change" hidden><svg><use href="#i-image"/></svg>Zmień zdjęcie</button>
+        </div>
       </div>
 
       <div class="setting">
@@ -265,6 +309,19 @@
     <form method="dialog" class="row">
       <button>Anuluj</button>
       <button id="modpack-go" class="primary" value="go"></button>
+    </form>
+  </dialog>
+
+  <dialog id="instance-edit">
+    <h2 id="instance-edit-title"></h2>
+    <form id="instance-form">
+      <label>Nazwa<input id="instance-edit-name" class="field" maxlength="40" autocomplete="off" required></label>
+      <label id="instance-version-label">Wersja Minecrafta<select id="instance-version"></select></label>
+      <p id="instance-note"></p>
+      <div class="row">
+        <button id="instance-cancel" type="button">Anuluj</button>
+        <button id="instance-save" class="primary"></button>
+      </div>
     </form>
   </dialog>
 

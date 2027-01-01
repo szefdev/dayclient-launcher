@@ -20,10 +20,10 @@ const FACETS = {
   modpack: [['project_type:modpack'], ['categories:fabric'], ['client_side:required', 'client_side:optional']],
 };
 
-async function search({ query = '', offset = 0, sort = 'relevance', type = 'mod' }) {
+async function search({ query = '', offset = 0, sort = 'relevance', type = 'mod' }, mcVersion = MC_VERSION) {
   const params = new URLSearchParams({
     query: String(query).slice(0, 200),
-    facets: JSON.stringify([...(Object.hasOwn(FACETS, type) ? FACETS[type] : FACETS.mod), [`versions:${MC_VERSION}`]]),
+    facets: JSON.stringify([...(Object.hasOwn(FACETS, type) ? FACETS[type] : FACETS.mod), [`versions:${mcVersion}`]]),
     index: SORTS.includes(sort) ? sort : 'relevance',
     offset: String(Math.max(0, Number(offset) || 0)),
     limit: String(PAGE_SIZE),
@@ -39,19 +39,19 @@ async function search({ query = '', offset = 0, sort = 'relevance', type = 'mod'
 }
 
 /** Najnowsza wersja stabilna, a gdy jej nie ma, najnowsza beta lub alfa. */
-function pickVersion(versions, loader = 'fabric') {
+function pickVersion(versions, loader = 'fabric', mcVersion = MC_VERSION) {
   const fits = versions
-    .filter((v) => v.loaders.includes(loader) && v.game_versions.includes(MC_VERSION) && v.files.length)
+    .filter((v) => v.loaders.includes(loader) && v.game_versions.includes(mcVersion) && v.files.length)
     .sort((a, b) => Date.parse(b.date_published) - Date.parse(a.date_published));
   return fits.find((v) => v.version_type === 'release') || fits[0] || null;
 }
 
-async function latestVersion(projectId, loader = 'fabric') {
+async function latestVersion(projectId, loader = 'fabric', mcVersion = MC_VERSION) {
   const params = new URLSearchParams({
     loaders: JSON.stringify([loader]),
-    game_versions: JSON.stringify([MC_VERSION]),
+    game_versions: JSON.stringify([mcVersion]),
   });
-  return pickVersion(await json(`${API}/project/${encodeURIComponent(projectId)}/version?${params}`), loader);
+  return pickVersion(await json(`${API}/project/${encodeURIComponent(projectId)}/version?${params}`), loader, mcVersion);
 }
 
 const primaryFile = (version) => version.files.find((f) => f.primary) || version.files[0];
@@ -72,11 +72,17 @@ class ConflictError extends Error {
 }
 
 class ModManager {
-  constructor({ root, modsDir, bundledDir }) {
+  /** bundledDir: folder z DayClientem albo null, gdy instancja jest na inną wersję gry. */
+  constructor({ root, modsDir, bundledDir, mcVersion = MC_VERSION }) {
+    this.mcVersion = mcVersion;
     this.modsDir = modsDir;
     this.bundledDir = bundledDir;
     this.indexFile = path.join(root, 'mods.json');
     this.queue = Promise.resolve();
+  }
+
+  latest(projectId, loader = 'fabric') {
+    return latestVersion(projectId, loader, this.mcVersion);
   }
 
   /** Operacje na modach idą po kolei, żeby dwa kliknięcia nie nadpisały sobie listy. */
@@ -118,19 +124,9 @@ class ModManager {
   /** Kopiuje DayClienta z launchera i pilnuje, żeby było Fabric API. */
   ensureRequired(onProgress = () => {}) {
     return this.locked(async () => {
-      onProgress({ label: t('Przygotowuję DayClient'), percent: null });
-      const jars = (await fsp.readdir(this.bundledDir)).filter((n) => n.endsWith('.jar'));
-      if (jars.length !== 1) throw new Error(t('W launcherze musi być dokładnie jeden plik DayClient'));
       const index = await this.readIndex();
-      const source = path.join(this.bundledDir, jars[0]);
-      const target = path.join(this.modsDir, jars[0]);
       await fsp.mkdir(this.modsDir, { recursive: true });
-      if (index.bundled && index.bundled !== jars[0]) await this.deleteFile(index.bundled);
-      await fsp.rm(`${target}.disabled`, { force: true });
-      const current = await hashFile(target, 'sha1').catch(() => null);
-      if (current !== (await hashFile(source, 'sha1'))) await fsp.copyFile(source, target);
-      index.bundled = jars[0];
-      await this.writeIndex(index);
+      if (this.bundledDir) await this.ensureClient(index, onProgress);
 
       const files = await this.files();
       const api = index.mods[FABRIC_API_ID];
@@ -145,6 +141,20 @@ class ModManager {
         await this.rename(api.file, true);
       }
     });
+  }
+
+  async ensureClient(index, onProgress) {
+    onProgress({ label: t('Przygotowuję DayClient'), percent: null });
+    const jars = (await fsp.readdir(this.bundledDir)).filter((n) => n.endsWith('.jar'));
+    if (jars.length !== 1) throw new Error(t('W launcherze musi być dokładnie jeden plik DayClient'));
+    const source = path.join(this.bundledDir, jars[0]);
+    const target = path.join(this.modsDir, jars[0]);
+    if (index.bundled && index.bundled !== jars[0]) await this.deleteFile(index.bundled);
+    await fsp.rm(`${target}.disabled`, { force: true });
+    const current = await hashFile(target, 'sha1').catch(() => null);
+    if (current !== (await hashFile(source, 'sha1'))) await fsp.copyFile(source, target);
+    index.bundled = jars[0];
+    await this.writeIndex(index);
   }
 
   async list() {
@@ -180,7 +190,7 @@ class ModManager {
       // Plik pobrany wcześniej z Modrinth rozpoznajemy po sumie, żeby znać jego zależności i móc go aktualizować.
       const hash = await hashFile(sourcePath, 'sha512');
       const found = await json(`${API}/version_file/${hash}?algorithm=sha512`).catch(() => null);
-      const version = found && pickVersion([found]);
+      const version = found && pickVersion([found], 'fabric', this.mcVersion);
       return this.installInto(await this.readIndex(), { local: { path: sourcePath, name, meta, version } });
     });
   }
@@ -243,7 +253,7 @@ class ModManager {
   }
 
   async importOne(file, projectId, meta) {
-    const fits = meta && versionMatches(MC_VERSION, meta.depends.minecraft ?? '*');
+    const fits = meta && versionMatches(this.mcVersion, meta.depends.minecraft ?? '*');
     if (!projectId) return this.addLocal(file);
     if (!fits) return this.install(projectId);
     try {
@@ -279,10 +289,10 @@ class ModManager {
 
       const collect = async (id, pinned) => {
         if (plan.has(id)) return;
-        const version = pinned || (await latestVersion(id));
+        const version = pinned || (await this.latest(id));
         if (!version) {
           const p = await json(`${API}/project/${encodeURIComponent(id)}`).catch(() => null);
-          throw new Error(`${p?.title || id} nie ma wersji na Fabric ${MC_VERSION}`);
+          throw new Error(`${p?.title || id} nie ma wersji na Fabric ${this.mcVersion}`);
         }
         const key = version.project_id; // id mogło być skrótem (slug)
         if (plan.has(key)) return;
@@ -307,7 +317,7 @@ class ModManager {
           if (dep.version_id) {
             const v = await json(`${API}/version/${encodeURIComponent(dep.version_id)}`).catch(() => null);
             depId ||= v?.project_id;
-            if (v && pickVersion([v])) pinned = v;
+            if (v && pickVersion([v], 'fabric', this.mcVersion)) pinned = v;
           }
           if (!depId || plan.has(depId)) continue;
           const have = index.mods[depId] && installed.find((f) => f.file === index.mods[depId].file);
@@ -335,7 +345,7 @@ class ModManager {
           }
           // Biblioteka zwykle ma na Modrinth adres równy swojemu id; moduły Fabric API są w Fabric API.
           const id = /^fabric(-api$|-.+-v\d+$|$)/.test(modId) ? FABRIC_API_ID : modId;
-          const candidate = await latestVersion(id).catch((e) => { if (e.status === 404) return null; throw e; });
+          const candidate = await this.latest(id).catch((e) => { if (e.status === 404) return null; throw e; });
           if (!candidate || plan.has(candidate.project_id)) continue;
           await collect(id, candidate);
           const got = plan.get(candidate.project_id);
@@ -402,8 +412,8 @@ class ModManager {
       for (const [modId, range] of Object.entries(mod.depends)) {
         const text = [].concat(range).join(t(' lub '));
         if (modId === 'minecraft') {
-          if (isNew.has(mod) && !versionMatches(MC_VERSION, range)) {
-            throw new ConflictError(t('{mod} jest na Minecrafta {range}, a DayClient działa na {version}', { mod: mod.name, range: text, version: MC_VERSION }), mod);
+          if (isNew.has(mod) && !versionMatches(this.mcVersion, range)) {
+            throw new ConflictError(t('{mod} jest na Minecrafta {range}, a ta instancja jest na {version}', { mod: mod.name, range: text, version: this.mcVersion }), mod);
           }
           continue;
         }
@@ -435,7 +445,7 @@ class ModManager {
       for (const id of Object.keys(index.mods)) {
         const mod = index.mods[id];
         if (!mod || mod.pack || !present.has(mod.file)) continue;
-        const latest = await latestVersion(id);
+        const latest = await this.latest(id);
         if (!latest || latest.id === mod.versionId) continue;
         try {
           await this.installInto(index, { projectId: id });

@@ -32,7 +32,7 @@ test('każde t() w kodzie ma tłumaczenie', () => {
 });
 
 test('każdy napis w HTML ma tłumaczenie', () => {
-  const same = new Set(['DayClient', 'DayClient Launcher', 'dayclient-launcher', 'Contents: Read and write', 'Menu', 'Język / Language', 'Polski', 'English', 'github_pat_…', '.']);
+  const same = new Set(['Minecraft', 'DayClient', 'DayClient Launcher', 'dayclient-launcher', 'Contents: Read and write', 'Menu', 'Język / Language', 'Polski', 'English', 'github_pat_…', '.']);
   const html = read('renderer/index.html').replace(/<!--.*?-->|<symbol.*?<\/symbol>/gs, '');
   const texts = [...html.matchAll(/>([^<]+)</g), ...html.matchAll(/ (?:title|placeholder|aria-label|alt)="([^"]+)"/g)].map((m) => m[1].trim());
   assert.deepEqual(texts.filter((s) => s && !same.has(s) && !Object.hasOwn(EN, s)), []);
