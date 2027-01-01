@@ -7,7 +7,7 @@ const fsp = require('node:fs/promises');
 const path = require('node:path');
 const { t } = require('../renderer/i18n');
 
-const ITEMS = ['instance', 'mods.json', 'versions', 'libraries', 'assets', 'java', 'natives'];
+const ITEMS = ['instance', 'mods.json', 'instances', 'instances.json', 'versions', 'libraries', 'assets', 'java', 'natives'];
 const FOLDER_NAME = 'DayClient';
 
 const exists = (p) => fsp.access(p).then(() => true, () => false);

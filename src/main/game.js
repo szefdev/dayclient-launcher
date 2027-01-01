@@ -3,6 +3,7 @@
 const fsp = require('node:fs/promises');
 const path = require('node:path');
 const os = require('node:os');
+const { execFile } = require('node:child_process');
 const { json, downloadAll } = require('./download');
 const { t } = require('../renderer/i18n');
 
@@ -83,8 +84,16 @@ function layout(root) {
   };
 }
 
-/** Pobiera JSON i zapamiętuje go, żeby gra ruszyła też bez dostępu do serwera z metadanymi. */
-async function cachedJson(file, load) {
+/**
+ * Pobiera JSON i zapamiętuje go, żeby gra ruszyła też bez dostępu do serwera z metadanymi.
+ * quick: wystarczy zapamiętany, bez pytania serwera.
+ */
+async function cachedJson(file, load, quick = false) {
+  if (quick) {
+    try {
+      return JSON.parse(await fsp.readFile(file, 'utf8'));
+    } catch { /* brak albo uszkodzony, więc pobieramy */ }
+  }
   try {
     const data = await load();
     await fsp.mkdir(path.dirname(file), { recursive: true });
@@ -99,22 +108,22 @@ async function cachedJson(file, load) {
   }
 }
 
-function loadVanilla(dirs) {
-  return cachedJson(path.join(dirs.versions, `${MC_VERSION}.json`), async () => {
+function loadVanilla(dirs, mcVersion, quick) {
+  return cachedJson(path.join(dirs.versions, `${mcVersion}.json`), async () => {
     const manifest = await json(VERSION_MANIFEST);
-    const entry = manifest.versions.find((v) => v.id === MC_VERSION);
-    if (!entry) throw new Error(t('Mojang nie udostępnia wersji {version}', { version: MC_VERSION }));
+    const entry = manifest.versions.find((v) => v.id === mcVersion);
+    if (!entry) throw new Error(t('Mojang nie udostępnia wersji {version}', { version: mcVersion }));
     return json(entry.url);
-  });
+  }, quick);
 }
 
-function loadFabric(dirs) {
-  return cachedJson(path.join(dirs.versions, `fabric-${MC_VERSION}.json`), async () => {
-    const loaders = await json(`${FABRIC_META}/${MC_VERSION}`);
+function loadFabric(dirs, mcVersion, quick) {
+  return cachedJson(path.join(dirs.versions, `fabric-${mcVersion}.json`), async () => {
+    const loaders = await json(`${FABRIC_META}/${mcVersion}`);
     const chosen = loaders.find((l) => l.loader.stable) || loaders[0];
-    if (!chosen) throw new Error(`Fabric nie wspiera wersji ${MC_VERSION}`);
-    return json(`${FABRIC_META}/${MC_VERSION}/${chosen.loader.version}/profile/json`);
-  });
+    if (!chosen) throw new Error(`Fabric nie wspiera wersji ${mcVersion}`);
+    return json(`${FABRIC_META}/${mcVersion}/${chosen.loader.version}/profile/json`);
+  }, quick);
 }
 
 function javaPlatform() {
@@ -128,6 +137,8 @@ function javaPlatform() {
     'darwin-arm64': 'mac-os-arm64',
   }[key];
 }
+
+const JAVA_EXE = { win32: 'bin/javaw.exe', darwin: 'jre.bundle/Contents/Home/bin/java' }[process.platform] || 'bin/java';
 
 async function installJava(dirs, component, { onProgress, deep }) {
   const base = path.join(dirs.java, component);
@@ -143,32 +154,68 @@ async function installJava(dirs, component, { onProgress, deep }) {
     if (f.type === 'directory') await fsp.mkdir(target, { recursive: true });
     if (f.type === 'file') files.push({ ...f.downloads.raw, path: target, executable: f.executable });
   }
-  await downloadAll(files, { label: 'Java', onProgress, deep });
+  const downloaded = await downloadAll(files, { label: 'Java', onProgress, deep });
   for (const [rel, f] of Object.entries(manifest.files)) {
     if (f.type !== 'link') continue;
     const target = path.join(base, rel);
     await fsp.mkdir(path.dirname(target), { recursive: true });
     await fsp.symlink(f.target, target).catch((e) => { if (e.code !== 'EEXIST') throw e; });
   }
-  const exe = { win32: 'bin/javaw.exe', darwin: 'jre.bundle/Contents/Home/bin/java' }[process.platform] || 'bin/java';
-  return path.join(base, exe);
+  const java = path.join(base, JAVA_EXE);
+  await shareClasses(java, downloaded > 0);
+  return java;
 }
 
-async function installGame(root, { onProgress = () => {}, deep = false } = {}) {
-  const dirs = layout(root);
+/**
+ * Java od Mojang nie ma archiwum klas, przez co każdy start trwa dłużej. Zwykła Java ma je od razu,
+ * a tutaj robimy je raz po instalacji. Gdy się nie uda, gra działa tak jak wcześniej.
+ */
+async function shareClasses(java, changed) {
+  if (process.platform === 'darwin') return;
+  const file = path.join(path.dirname(java), process.platform === 'win32' ? 'server' : '../lib/server', 'classes.jsa');
+  if (changed) await fsp.rm(file, { force: true });
+  else if (await fsp.access(file).then(() => true, () => false)) return;
+  await new Promise((resolve) => {
+    execFile(java, ['-Xshare:dump'], { windowsHide: true, timeout: 60_000 }, (e) => {
+      if (e) console.error('[archiwum klas]', e.message);
+      resolve();
+    });
+  });
+}
+
+const CHECK_EVERY_MS = 24 * 3600_000;
+const checkedFile = (dirs, mcVersion) => path.join(dirs.versions, `${mcVersion}.checked`);
+
+/** Czy wszystkie pliki tej wersji były niedawno sprawdzone. Wtedy start nie ogląda ponownie tysięcy plików. */
+async function wasChecked(dirs, mcVersion) {
+  const stat = await fsp.stat(checkedFile(dirs, mcVersion)).catch(() => null);
+  const age = stat && Date.now() - stat.mtimeMs;
+  return age !== null && age >= 0 && age < CHECK_EVERY_MS;
+}
+
+/** Po nieudanym uruchomieniu następne sprawdza znowu wszystko. */
+const forgetChecked = (dirs, mcVersion) => fsp.rm(checkedFile(dirs, mcVersion), { force: true });
+
+async function installGame(root, { onProgress = () => {}, deep = false, dirs = layout(root), mcVersion = MC_VERSION } = {}) {
   await Promise.all([dirs.mods, dirs.natives].map((d) => fsp.mkdir(d, { recursive: true })));
 
   onProgress({ label: t('Sprawdzam wersję gry'), percent: null });
-  const [vanilla, fabric] = await Promise.all([loadVanilla(dirs), loadFabric(dirs)]);
+  const checked = !deep && await wasChecked(dirs, mcVersion);
+  const [vanilla, fabric] = await Promise.all([loadVanilla(dirs, mcVersion, checked), loadFabric(dirs, mcVersion, checked)]);
 
-  const java = await installJava(dirs, vanilla.javaVersion.component, { onProgress, deep });
+  const knownJava = path.join(dirs.java, vanilla.javaVersion.component, JAVA_EXE);
+  const quick = checked && await fsp.access(knownJava).then(() => true, () => false);
+  const java = quick ? knownJava : await installJava(dirs, vanilla.javaVersion.component, { onProgress, deep });
 
-  const clientJar = path.join(dirs.versions, `${MC_VERSION}.jar`);
+  const clientJar = path.join(dirs.versions, `${mcVersion}.jar`);
   const libraries = resolveLibraries(fabric.libraries, vanilla.libraries)
     .map((l) => ({ ...l, path: path.join(dirs.libraries, l.path) }));
   await downloadAll([{ ...vanilla.downloads.client, path: clientJar }, ...libraries], {
     label: t('Minecraft i Fabric'), onProgress, deep,
   });
+
+  const install = { dirs, vanilla, fabric, java, classpath: [...libraries.map((l) => l.path), clientJar] };
+  if (quick) return install;
 
   const indexFile = path.join(dirs.assets, 'indexes', `${vanilla.assetIndex.id}.json`);
   await downloadAll([{ ...vanilla.assetIndex, path: indexFile }], { label: t('lista zasobów'), deep: true });
@@ -179,7 +226,8 @@ async function installGame(root, { onProgress = () => {}, deep = false } = {}) {
   });
   await downloadAll(assets, { label: t('dźwięki i tekstury'), onProgress, deep, concurrency: 32 });
 
-  return { dirs, vanilla, fabric, java, classpath: [...libraries.map((l) => l.path), clientJar] };
+  await fsp.writeFile(checkedFile(dirs, mcVersion), '');
+  return install;
 }
 
 function buildCommand(install, { account, memoryMb, launcherVersion = '1.0.0' }) {
@@ -222,5 +270,5 @@ function defaultMemoryMb(totalBytes = os.totalmem()) {
 
 module.exports = {
   MC_VERSION, rulesAllow, parseMaven, resolveLibraries, flattenArguments, layout,
-  installGame, buildCommand, defaultMemoryMb,
+  installGame, forgetChecked, buildCommand, defaultMemoryMb,
 };

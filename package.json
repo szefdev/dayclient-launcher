@@ -1,7 +1,7 @@
 {
   "name": "dayclient-launcher",
   "productName": "DayClient Launcher",
-  "version": "1.7.0",
+  "version": "2.1.0",
   "description": "Launcher Minecrafta 1.21.11 z modem DayClient",
   "author": "DayClient",
   "license": "MIT",
@@ -54,7 +54,11 @@
     "publish": {
       "provider": "generic",
       "url": "https://github.com/szefdev/dayclient-launcher/releases/latest/download"
-    }
+    },
+    "electronLanguages": [
+      "pl",
+      "en-US"
+    ]
   },
   "dependencies": {
     "electron-updater": "^6.8.11"

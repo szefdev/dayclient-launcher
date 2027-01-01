@@ -3,11 +3,10 @@
 const fsp = require('node:fs/promises');
 const path = require('node:path');
 const { json, downloadFile } = require('./download');
-const { latestVersion, primaryFile, API } = require('./mods');
-const { MC_VERSION } = require('./game');
+const { primaryFile, API } = require('./mods');
+const { VERSIONS } = require('./instances');
 const { t } = require('../renderer/i18n');
 
-const DATA_VERSION = 4671; // numer zapisu Minecrafta 1.21.11, potrzebny, gdy gra nie ma jeszcze ustawień
 const LISTS = ['resourcePacks', 'incompatibleResourcePacks'];
 
 function safeZipName(name) {
@@ -43,7 +42,7 @@ class ResourcePacks {
       return await fsp.readFile(this.optionsFile, 'utf8');
     } catch (e) {
       if (e.code !== 'ENOENT') throw e;
-      return `version:${DATA_VERSION}\n`;
+      return `version:${VERSIONS[this.mods.mcVersion]}\n`;
     }
   }
 
@@ -113,9 +112,9 @@ class ResourcePacks {
     if (seen.has(projectId)) return;
     seen.add(projectId);
     const [project, version] = await Promise.all([
-      json(`${API}/project/${encodeURIComponent(projectId)}`), latestVersion(projectId, 'minecraft'),
+      json(`${API}/project/${encodeURIComponent(projectId)}`), this.mods.latest(projectId, 'minecraft'),
     ]);
-    if (!version) throw new Error(t('{name} nie ma wersji na Minecrafta {version}', { name: project.title, version: MC_VERSION }));
+    if (!version) throw new Error(t('{name} nie ma wersji na Minecrafta {version}', { name: project.title, version: this.mods.mcVersion }));
     const file = primaryFile(version);
     if (new URL(file.url).protocol !== 'https:' || !file.hashes?.sha512) throw new Error(t('Nieprawidłowy adres resource packa'));
     const name = safeZipName(file.filename);
@@ -173,7 +172,7 @@ class ResourcePacks {
       const updated = [];
       for (const [id, pack] of Object.entries(index.resourcepacks || {})) {
         if (!present.includes(pack.file)) continue;
-        const latest = await latestVersion(id, 'minecraft');
+        const latest = await this.mods.latest(id, 'minecraft');
         if (!latest || latest.id === pack.versionId) continue;
         await this.installInto(index, id, { added: [], warnings: [] }, new Set());
         updated.push(pack.title);

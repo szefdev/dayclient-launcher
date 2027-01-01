@@ -19,6 +19,8 @@ let kind = 'mod'; // mod | resourcepack | modpack
 let hits = [];
 let searchId = 0;
 let loggingIn = false;
+let instances = { selectedId: null, list: [] };
+const instance = () => instances.list.find((i) => i.id === instances.selectedId);
 const installing = new Set();
 
 function el(tag, props = {}, ...children) {
@@ -84,7 +86,8 @@ function renderPlay() {
   $('progress-label').textContent = {
     preparing: label || '', starting: t('Okno Minecrafta zaraz się pojawi'), running: t('Minecraft działa'),
   }[phase] || '';
-  for (const id of ['repair', 'dir-change', 'dir-default']) $(id).disabled = !idle;
+  for (const id of ['repair', 'dir-change', 'dir-default', 'instance-new']) $(id).disabled = !idle;
+  for (const button of $('instances').querySelectorAll('button')) button.disabled = !idle;
   Scene.pause(phase === 'running');
   Stage.pause(phase === 'running');
 }
@@ -212,6 +215,171 @@ $('play').onclick = () => act(null, async () => {
   if (active() && !active().expired || await login()) await api.play();
 });
 
+// --- Instancje ---
+function setInstances(next) {
+  const changed = next.selectedId !== instances.selectedId;
+  instances = next;
+  const { name, version } = instance();
+  $('instance-title').textContent = name;
+  $('instance-name').textContent = `Minecraft ${version}`;
+  $('mods-instance').textContent = `${name}, Minecraft ${version}`;
+  if (changed) {
+    hits = [];
+    [installed, resources, modpack] = [[], [], null];
+  }
+  renderInstances();
+}
+
+function renderInstances() {
+  const idle = state.phase === 'idle';
+  $('instances').replaceChildren(...instances.list.map((item) => {
+    const current = item.id === instances.selectedId;
+    const choose = el('button', { className: current ? '' : 'primary', textContent: current ? t('Wybrana') : t('Wybierz') });
+    choose.onclick = () => act(choose, async () => {
+      if (!current) setInstances(await api.instancesSelect(item.id));
+      showPage('play');
+    });
+    const edit = el('button', { className: 'icon', title: t('Zmień nazwę'), ariaLabel: t('Zmień nazwę {name}', { name: item.name }) }, icon('pencil'));
+    edit.onclick = () => editInstance(item);
+    const remove = el('button', { className: 'icon', title: t('Usuń'), ariaLabel: t('Usuń {name}', { name: item.name }) }, icon('trash-2'));
+    remove.onclick = () => act(remove, async () => {
+      if (!await confirmRemove(t('Przenieść instancję do kosza?'), t('{name} trafi do kosza razem ze światami i modami.', { name: item.name }))) return;
+      setInstances(await api.instancesRemove(item.id));
+      toast(t('Usunięto: {name}', { name: item.name }));
+    });
+    const row = el('li', {},
+      el('div', { className: 'info' }, el('b', { textContent: item.name }), el('p', { textContent: `Minecraft ${item.version}, ${item.client ? 'DayClient' : 'Fabric'}` })),
+      el('div', { className: 'actions' }, ...(item.main ? [] : [edit, remove]), choose));
+    for (const button of row.querySelectorAll('button')) button.disabled = !idle;
+    return row;
+  }));
+}
+
+let renaming = null; // instancja, której nazwę zmienia gracz, albo null przy tworzeniu nowej
+function editInstance(item) {
+  renaming = item;
+  $('instance-edit-title').textContent = item ? t('Zmień nazwę instancji') : t('Nowa instancja');
+  $('instance-edit-name').value = item?.name ?? '';
+  $('instance-version').value = info.versions[0];
+  $('instance-version-label').hidden = Boolean(item);
+  $('instance-note').hidden = Boolean(item);
+  $('instance-save').textContent = item ? t('Zapisz zmiany') : t('Utwórz');
+  renderInstanceNote();
+  $('instance-edit').showModal();
+}
+
+function renderInstanceNote() {
+  $('instance-note').textContent = $('instance-version').value === info.versions[0]
+    ? t('Uruchomi się z modem DayClient.')
+    : t('Uruchomi się z Fabric, bez moda DayClient. Inne mody dodasz w zakładce Mody.');
+}
+
+$('instance').onclick = () => showPage('instances');
+$('instance-new').onclick = () => editInstance(null);
+$('instance-version').onchange = renderInstanceNote;
+$('instance-cancel').onclick = () => $('instance-edit').close();
+$('instance-form').onsubmit = (e) => {
+  e.preventDefault();
+  act($('instance-save'), async () => {
+    const name = $('instance-edit-name').value;
+    setInstances(renaming ? await api.instancesRename(renaming.id, name) : await api.instancesCreate({ name, version: $('instance-version').value }));
+    $('instance-edit').close();
+  });
+};
+
+// --- Skiny ---
+let skins = [];
+
+/** Przód albo tył postaci z pliku skina, razem z nakładkami. */
+function drawSkin(image, slim, back) {
+  const canvas = el('canvas', { width: 16, height: 32 });
+  const g = canvas.getContext('2d');
+  const arm = slim ? 3 : 4;
+  const old = image.naturalHeight < 64;
+  const side = (x, y, w, d) => [x + (back ? 2 * d + w : d), y + d];
+  const part = (x, y, w, h, [u, v], flip) => {
+    g.save();
+    if (flip) { g.translate(2 * x + w, 0); g.scale(-1, 1); }
+    g.drawImage(image, u, v, w, h, x, y, w, h);
+    g.restore();
+  };
+  // Z przodu prawa strona postaci jest po lewej stronie obrazka, a z tyłu odwrotnie.
+  const [armR, armL, legR, legL] = back ? [12, 4 - arm, 8, 4] : [4 - arm, 12, 4, 8];
+  const limbs = (layer) => {
+    const v = layer ? 32 : 16;
+    part(4, 8, 8, 12, side(16, v, 8, 4));
+    part(armR, 8, arm, 12, side(40, v, arm, 4));
+    part(legR, 20, 4, 12, side(0, v, 4, 4));
+    part(armL, 8, arm, 12, old ? side(40, 16, arm, 4) : side(layer ? 48 : 32, 48, arm, 4), old);
+    part(legL, 20, 4, 12, old ? side(0, 16, 4, 4) : side(layer ? 0 : 16, 48, 4, 4), old);
+  };
+  // Stare skiny mają czasem nakładkę na głowę wypełnioną jednym kolorem. Gra jej wtedy nie pokazuje, więc tu też.
+  let hat = true;
+  if (old) {
+    const probe = el('canvas', { width: 32, height: 32 }).getContext('2d');
+    probe.drawImage(image, -32, 0);
+    hat = probe.getImageData(0, 0, 32, 32).data.some((value, i) => i % 4 === 3 && value < 128);
+  }
+  limbs(false);
+  part(4, 0, 8, 8, side(0, 0, 8, 8));
+  if (!old) limbs(true);
+  if (hat) part(4, 0, 8, 8, side(32, 0, 8, 8));
+  return canvas;
+}
+
+const worn = (skin) => Boolean(active()?.skin) && skin.url === active().skin && skin.slim === skin.wornSlim;
+
+function renderSkins(message) {
+  const rows = skins.map((skin) => {
+    const view = el('div', { className: 'figure' });
+    const image = new Image();
+    image.onload = () => view.replaceChildren(drawSkin(image, skin.slim, false), drawSkin(image, skin.slim, true));
+    image.src = skin.image;
+    const on = worn(skin);
+    const wear = el('button', { className: on ? '' : 'primary', textContent: on ? t('Nosisz go') : t('Załóż'), disabled: on });
+    wear.onclick = () => act(wear, async () => {
+      if (!active() || active().expired) { if (!await login()) return; }
+      wear.textContent = t('Zakładam…');
+      try {
+        skins = await api.skinsWear(skin.id);
+        toast(t('Skin jest już na koncie {name}. Na serwerze zobaczysz go po ponownym wejściu.', { name: active().name }));
+      } finally {
+        renderSkins();
+      }
+    });
+    const slim = el('button', { textContent: skin.slim ? t('Wąskie ręce') : t('Szerokie ręce'), title: t('Zmień szerokość rąk') });
+    slim.onclick = () => act(slim, async () => { skins = await api.skinsSlim(skin.id, !skin.slim); renderSkins(); });
+    const remove = el('button', { className: 'icon', title: t('Usuń'), ariaLabel: t('Usuń {name}', { name: skin.name }), disabled: on }, icon('trash-2'));
+    remove.onclick = () => act(remove, async () => {
+      if (!await confirmRemove(t('Usunąć ten skin?'), skin.name)) return;
+      skins = await api.skinsRemove(skin.id);
+      renderSkins();
+    });
+    return el('li', { className: on ? 'on' : '' }, view, el('b', { textContent: skin.name }), slim, el('div', { className: 'row' }, wear, remove));
+  });
+  if (!rows.length) rows.push(el('li', { className: 'empty', textContent: message ?? t('Nie masz jeszcze zapisanych skinów. Dodaj plik albo pobierz skin po nicku.') }));
+  $('skins').replaceChildren(...rows);
+}
+
+async function refreshSkins() {
+  if (!skins.length) renderSkins(t('Wczytuję…'));
+  try {
+    skins = await api.skinsList();
+  } finally {
+    renderSkins();
+  }
+}
+
+$('skin-file').onclick = () => act($('skin-file'), async () => { skins = await api.skinsAddFile(); renderSkins(); });
+$('skin-form').onsubmit = (e) => {
+  e.preventDefault();
+  act(e.submitter, async () => {
+    skins = await api.skinsAddPlayer($('skin-nick').value);
+    $('skin-form').reset();
+    renderSkins();
+  });
+};
+
 // --- Mody ---
 async function refreshMods() {
   [installed, resources, modpack] = await Promise.all([api.modsList(), api.resourcesList(), api.modpackCurrent()]);
@@ -225,7 +393,7 @@ const KINDS = {
     items: () => installed, toggle: (...args) => api.modsToggle(...args), remove: (file) => api.modsRemove(file),
     install: (id) => api.modsInstall(id), update: () => api.modsUpdate(), addFile: () => api.modsAddFile(),
     fileLabel: 'Dodaj plik .jar', folder: 'mods', placeholder: 'Nazwa moda, np. Sodium',
-    empty: 'DayClient i Fabric API dodadzą się same przy pierwszym uruchomieniu gry.', current: 'Wszystkie mody są aktualne',
+    empty: 'Wymagane mody dodadzą się same przy pierwszym uruchomieniu gry.', current: 'Wszystkie mody są aktualne',
   },
   resourcepack: {
     items: () => resources, toggle: (...args) => api.resourcesToggle(...args), remove: (file) => api.resourcesRemove(file),
@@ -448,10 +616,10 @@ async function chooseMods(instance) {
   importDir = instance.dir;
   showImport({
     title: instance.name,
-    text: t('Odznacz mody, których nie chcesz. Mody na inną wersję gry zamienię na wersje dla {version}, jeśli są na Modrinth.', { version: info.mcVersion }),
+    text: t('Odznacz mody, których nie chcesz. Mody na inną wersję gry zamienię na wersje dla {version}, jeśli są na Modrinth.', { version: instance().version }),
     rows: mods.map((mod) => el('li', {}, el('label', {},
       el('input', { type: 'checkbox', value: mod.name, checked: !mod.present, disabled: mod.present, onchange: renderImportCount }),
-      el('span', {}, el('strong', { textContent: mod.title }), el('small', { textContent: mod.present ? t('Już jest w DayClient') : mod.version }))))),
+      el('span', {}, el('strong', { textContent: mod.title }), el('small', { textContent: mod.present ? t('Już jest w tej instancji') : mod.version }))))),
     back: true, go: t('Przenieś'),
   });
   renderImportCount();
@@ -524,13 +692,63 @@ document.querySelector('[data-tab=browse]').addEventListener('click', () => { if
 // --- Ustawienia ---
 const showMemory = () => { $('memory-value').textContent = `${(Number($('memory').value) / 1024).toLocaleString(LOCALE)} GB`; };
 const checked = (name) => document.querySelector(`[name=${name}]:checked`).value;
-const save = () => act(null, () => api.saveSettings({ memoryMb: Number($('memory').value), hideOnLaunch: $('hide').checked, discord: $('discord').checked, theme: checked('theme'), language: checked('language') }));
+const save = () => act(null, () => api.saveSettings({ memoryMb: Number($('memory').value), hideOnLaunch: $('hide').checked, discord: $('discord').checked, theme: checked('theme'), accent: checked('accent'), background: checked('background'), language: checked('language') }));
 $('memory').oninput = showMemory;
 $('memory').onchange = save;
 $('hide').onchange = save;
 $('discord').onchange = save;
 for (const radio of document.querySelectorAll('[name=theme]')) radio.onchange = () => { Scene.setTheme(radio.value); save(); };
 for (const radio of document.querySelectorAll('[name=language]')) radio.onchange = save;
+
+// --- Wygląd ---
+const ACCENTS = {
+  auto: null, orange: '#ffb15e', red: '#ff8f85', pink: '#ff9fd0', purple: '#c9a6ff', blue: '#8fbcff', cyan: '#76dcea', green: '#8fe39a', yellow: '#ffe07a',
+};
+const ACCENT_NAMES = {
+  auto: 'Auto', orange: 'Pomarańczowy', red: 'Czerwony', pink: 'Różowy', purple: 'Fioletowy', blue: 'Niebieski', cyan: 'Turkusowy', green: 'Zielony', yellow: 'Żółty',
+};
+$('accents').append(...Object.entries(ACCENTS).map(([value, color]) => {
+  const name = t(ACCENT_NAMES[value]);
+  const input = el('input', { type: 'radio', name: 'accent', value, ariaLabel: name, title: name });
+  const swatch = el('span', { textContent: color ? '' : name });
+  if (color) {
+    swatch.className = 'swatch';
+    swatch.style.setProperty('--swatch', color);
+  }
+  input.onchange = () => { setAccent(value); save(); };
+  return el('label', {}, input, swatch);
+}));
+
+function setAccent(value) {
+  const color = ACCENTS[value];
+  for (const [name, css] of [['--accent', color], ['--ink', '#191624']]) {
+    if (color) document.body.style.setProperty(name, css);
+    else document.body.style.removeProperty(name);
+  }
+}
+
+/** image: własne zdjęcie jako data: albo null, gdy w tle jest świat Minecrafta. */
+function setBackground(image) {
+  document.body.classList.toggle('own-background', Boolean(image));
+  if (image) document.body.style.setProperty('--own-background', `url(${image})`);
+  document.querySelector(`[name=background][value=${image ? 'own' : 'world'}]`).checked = true;
+  $('background-change').hidden = !image;
+}
+
+let ownBackground = null; // ostatnio wybrane zdjęcie, żeby dało się do niego wrócić bez okna wyboru
+async function chooseBackground() {
+  const image = await api.pickBackground();
+  ownBackground = image || ownBackground;
+  setBackground(image);
+}
+$('background-change').onclick = () => act($('background-change'), chooseBackground);
+for (const radio of document.querySelectorAll('[name=background]')) {
+  radio.onchange = () => act(null, async () => {
+    if (radio.value === 'own' && !ownBackground) return chooseBackground();
+    setBackground(radio.value === 'own' ? ownBackground : null);
+    await save();
+  });
+}
 
 function renderGameDir(gameDir) {
   $('game-dir').textContent = gameDir;
@@ -556,6 +774,7 @@ async function changeGameDir(target) {
   if (answer === 'move') showPage('play');
   const settings = await api.changeGameDir(target.path, answer === 'move');
   renderGameDir(settings.gameDir);
+  setInstances((await api.init()).instances);
   toast(answer === 'move' ? t('Pliki gry są już w nowym folderze') : t('Zmieniono folder gry'));
 }
 $('dir-change').onclick = () => act(null, async () => changeGameDir(await api.chooseGameDir()));
@@ -734,6 +953,7 @@ function showPage(name) {
   for (const page of document.querySelectorAll('main > section')) page.hidden = page.id !== `page-${name}`;
   document.body.dataset.page = name;
   if (name === 'mods') act(null, refreshMods);
+  if (name === 'skins') act(null, refreshSkins);
   if (name === 'news') refreshNews();
 }
 for (const button of document.querySelectorAll('nav [data-page]')) button.onclick = () => showPage(button.dataset.page);
@@ -743,7 +963,11 @@ api.on('state', (next) => {
   renderPlay();
   if (kind === 'modpack' && installing.size) renderResults();
 });
-api.on('accounts', (next) => { accounts = next; renderAccount(); });
+api.on('accounts', (next) => {
+  accounts = next;
+  renderAccount();
+  if (document.body.dataset.page === 'skins') renderSkins();
+});
 api.on('update', renderUpdate);
 api.on('crash', ({ message, log }) => {
   $('crash-message').textContent = message;
@@ -755,7 +979,12 @@ api.on('crash', ({ message, log }) => {
 (async () => {
   info = await api.init();
   ({ accounts, state } = info);
-  $('versions').textContent = `Minecraft ${info.mcVersion}`;
+  $('instance-version').append(...info.versions.map((version) => el('option', { value: version, textContent: version })));
+  setInstances(info.instances);
+  document.querySelector(`[name=accent][value=${info.settings.accent}]`).checked = true;
+  setAccent(info.settings.accent);
+  ownBackground = info.background;
+  setBackground(ownBackground);
   $('about').textContent = t('DayClient Launcher {version}. Nieoficjalny produkt, niezwiązany z Mojang ani Microsoft.', { version: info.version });
   $('memory').max = info.maxMemory;
   $('memory').value = info.settings.memoryMb;

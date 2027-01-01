@@ -8,7 +8,7 @@ const path = require('node:path');
 const { json, downloadAll, downloadFile, hashFile } = require('./download');
 const { MC_VERSION } = require('./game');
 const { zipEntries, readEntry, readMeta } = require('./jar');
-const { ConflictError, latestVersion, primaryFile, API, BUILTIN, FABRIC_API_ID } = require('./mods');
+const { ConflictError, primaryFile, API, BUILTIN, FABRIC_API_ID } = require('./mods');
 const { readList } = require('./resourcepacks');
 const { t } = require('../renderer/i18n');
 
@@ -37,15 +37,15 @@ function allowedUrl(urls) {
 }
 
 /** Zawartość pliku .mrpack: files do pobrania i overrides, czyli pliki z samego archiwum. */
-function parsePack(buf) {
+function parsePack(buf, mcVersion = MC_VERSION) {
   const entries = zipEntries(buf);
   const entry = entries.get('modrinth.index.json');
   if (!entry) throw new Error(t('To nie jest modpack z Modrinth'));
   const index = JSON.parse(readEntry(buf, entry).toString('utf8'));
   if (index.formatVersion !== 1 || index.game !== 'minecraft') throw new Error(t('Nieobsługiwany format modpacka'));
   const wanted = index.dependencies?.minecraft;
-  if (wanted !== MC_VERSION) {
-    throw new Error(t('Ten modpack jest na Minecrafta {range}, a DayClient działa na {version}', { range: wanted, version: MC_VERSION }));
+  if (wanted !== mcVersion) {
+    throw new Error(t('Ten modpack jest na Minecrafta {range}, a ta instancja jest na {version}', { range: wanted, version: mcVersion }));
   }
   if (!index.dependencies['fabric-loader']) throw new Error(t('Ten modpack nie jest na Fabric'));
   const files = index.files.filter((f) => f.env?.client !== 'unsupported').map((f) => {
@@ -89,9 +89,9 @@ class ModpackManager {
   async installInto(index, projectId, onProgress, known = null) {
     onProgress({ label: t('Przygotowuję modpack'), percent: null });
     const [project, version] = await Promise.all([
-      json(`${API}/project/${encodeURIComponent(projectId)}`), known || latestVersion(projectId),
+      json(`${API}/project/${encodeURIComponent(projectId)}`), known || this.mods.latest(projectId),
     ]);
-    if (!version) throw new Error(t('{name} nie ma wersji na Fabric {version}', { name: project.title, version: MC_VERSION }));
+    if (!version) throw new Error(t('{name} nie ma wersji na Fabric {version}', { name: project.title, version: this.mods.mcVersion }));
     const archive = primaryFile(version);
     if (new URL(archive.url).protocol !== 'https:' || !archive.hashes?.sha512) throw new Error(t('Nieprawidłowy adres modpacka'));
 
@@ -113,7 +113,7 @@ class ModpackManager {
   /** Pobiera i rozpakowuje wszystko do folderu tymczasowego. Zwraca Map: ścieżka w grze -> { path, url }. */
   async stage(packFile, dir, title, onProgress) {
     const buf = await fsp.readFile(packFile);
-    const { files, overrides } = parsePack(buf);
+    const { files, overrides } = parsePack(buf, this.mods.mcVersion);
     const content = new Map();
     for (const f of files) content.set(f.path, { path: path.join(dir, f.path), url: f.url });
     await downloadAll(files.map((f) => ({ ...f, path: path.join(dir, f.path) })), { label: title, onProgress, concurrency: 8 });
@@ -318,7 +318,7 @@ class ModpackManager {
     return this.mods.locked(async () => {
       const index = await this.mods.readIndex();
       if (!index.pack) throw new Error(t('Nie masz zainstalowanego modpacka'));
-      const latest = await latestVersion(index.pack.id);
+      const latest = await this.mods.latest(index.pack.id);
       if (!latest || latest.id === index.pack.versionId) return null;
       return this.installInto(index, index.pack.id, onProgress, latest);
     });

@@ -19,6 +19,8 @@ const { findInstances, modsFolder } = require('./launchers');
 const { createPlaceTracker } = require('./place');
 const discord = require('./discord');
 const { Skins } = require('./skins');
+const { Wardrobe } = require('./wardrobe');
+const { Instances, VERSIONS, hasClient } = require('./instances');
 const { t, setLanguage, LANGUAGES } = require('../renderer/i18n');
 
 const ICON = path.join(__dirname, '../renderer/icon.png');
@@ -29,25 +31,43 @@ const BUNDLED_MODS = app.isPackaged
 // Ustawienia, konto i logi są zawsze w ROOT. Pliki gry gracz może trzymać gdzie indziej.
 const files = {
   settings: path.join(ROOT, 'settings.json'), account: path.join(ROOT, 'account.bin'), admin: path.join(ROOT, 'admin.bin'),
-  journal: path.join(ROOT, 'move.json'),
+  journal: path.join(ROOT, 'move.json'), background: path.join(ROOT, 'background.jpg'),
 };
 let dirs;
 let mods;
 let resources;
 let modpack;
-function useGameDir(root) {
-  dirs = { ...game.layout(root), logs: path.join(ROOT, 'launcher-logs') };
-  mods = new ModManager({ root, modsDir: dirs.mods, bundledDir: BUNDLED_MODS });
-  resources = new ResourcePacks({ instanceDir: dirs.instance, mods });
-  modpack = new ModpackManager({ root, instanceDir: dirs.instance, mods, resources });
+let gameInstances = new Instances(ROOT);
+let managers = new Map(); // id instancji → jej mody, resource packi i modpack
+async function useGameDir(root) {
+  gameInstances = await new Instances(root).load();
+  managers = new Map();
+  useInstance();
 }
-useGameDir(ROOT);
+
+/** Przełącza launcher na wybraną instancję. Trwająca praca na modach poprzedniej kończy się w jej folderze. */
+function useInstance() {
+  const instance = gameInstances.selected;
+  dirs = { ...gameInstances.dirs(instance), logs: path.join(ROOT, 'launcher-logs') };
+  if (!managers.has(instance.id)) {
+    const own = { mods: new ModManager({
+      root: dirs.home, modsDir: dirs.mods, bundledDir: hasClient(instance) ? BUNDLED_MODS : null, mcVersion: instance.version,
+    }) };
+    own.resources = new ResourcePacks({ instanceDir: dirs.instance, mods: own.mods });
+    own.modpack = new ModpackManager({ root: dirs.home, instanceDir: dirs.instance, mods: own.mods, resources: own.resources });
+    managers.set(instance.id, own);
+  }
+  ({ mods, resources, modpack } = managers.get(instance.id));
+}
+useInstance();
 
 const maxMemory = Math.max(2048, Math.floor(os.totalmem() / 1024 / 1024 / 512) * 512 - 1024);
 let window = null;
 let accounts = new Accounts();
 const THEMES = ['auto', 'dawn', 'day', 'dusk', 'night'];
-let settings = { memoryMb: game.defaultMemoryMb(), hideOnLaunch: true, discord: true, theme: 'auto', language: 'pl', gameDir: ROOT };
+const ACCENTS = ['auto', 'orange', 'red', 'pink', 'purple', 'blue', 'cyan', 'green', 'yellow'];
+const BACKGROUNDS = ['world', 'own'];
+let settings = { memoryMb: game.defaultMemoryMb(), hideOnLaunch: true, discord: true, theme: 'auto', accent: 'auto', background: 'world', language: 'pl', gameDir: ROOT };
 let state = { phase: 'idle' }; // idle | preparing | starting | running
 let working = 0; // trwające polecenia z okna, np. logowanie albo instalacja moda
 let updater = null;
@@ -56,11 +76,14 @@ let place = { kind: 'menu' }; // gdzie jest gracz, gdy gra działa
 let placeSince = Date.now();
 let placeKey = '';
 const skins = new Skins(download.request);
+const wardrobe = new Wardrobe({ dir: path.join(ROOT, 'skins'), request: download.request, isSlim });
 const github = new GitHub();
 const news = new News(github);
 let admin = false; // czy podano hasło do panelu admina
 let instances = []; // instancje innych launcherów, pokazane w oknie
 let newsImage = null; // zdjęcie wybrane w panelu, jeszcze nieopublikowane
+let stateLoaded;
+const loaded = new Promise((resolve) => { stateLoaded = resolve; });
 let update = { phase: 'none' }; // none | downloading | ready | installing
 
 const send = (channel, data) => {
@@ -79,7 +102,7 @@ function showOnDiscord() {
     placeKey = key;
     placeSince = Date.now();
   }
-  if (settings.discord) discordStatus.show(discord.activity({ phase: state.phase, place, since: placeSince, mcVersion: game.MC_VERSION }));
+  if (settings.discord) discordStatus.show(discord.activity({ phase: state.phase, place, since: placeSince, mcVersion: gameInstances.selected.version }));
   else discordStatus.hide();
 }
 const onProgress = (progress) => setState({ phase: 'preparing', ...progress });
@@ -90,7 +113,8 @@ async function writeAtomic(file, data) {
   await fsp.rename(`${file}.tmp`, file);
 }
 
-async function loadState() {
+/** Tylko to, czego potrzebuje okno, żeby się otworzyć. Resztę wczytuje loadState. */
+async function loadSettings() {
   let saved = null;
   try {
     saved = JSON.parse(await fsp.readFile(files.settings, 'utf8'));
@@ -98,8 +122,11 @@ async function loadState() {
     if (typeof saved.gameDir === 'string' && path.isAbsolute(saved.gameDir)) settings.gameDir = saved.gameDir;
   } catch { /* pierwsze uruchomienie */ }
   if (!LANGUAGES.includes(saved?.language)) await chooseFirstLanguage(Boolean(saved));
+}
+
+async function loadState() {
   await relocate.recover({ journal: files.journal, current: settings.gameDir }).catch((e) => console.error('[przenoszenie]', e));
-  useGameDir(settings.gameDir);
+  await useGameDir(settings.gameDir);
   try {
     accounts = new Accounts(JSON.parse(safeStorage.decryptString(await fsp.readFile(files.account))));
   } catch { /* brak konta */ }
@@ -121,6 +148,8 @@ function applySettings(input) {
   if (typeof input.hideOnLaunch === 'boolean') settings.hideOnLaunch = input.hideOnLaunch;
   if (typeof input.discord === 'boolean') settings.discord = input.discord;
   if (THEMES.includes(input.theme)) settings.theme = input.theme;
+  if (ACCENTS.includes(input.accent)) settings.accent = input.accent;
+  if (BACKGROUNDS.includes(input.background)) settings.background = input.background;
   if (LANGUAGES.includes(input.language)) settings.language = input.language;
   setLanguage(settings.language);
 }
@@ -204,7 +233,8 @@ async function selectAccount(id) {
 
 /** Zwraca aktywne konto z ważnym tokenem. */
 async function freshActive() {
-  await profileRefresh;
+  // Z ważnym tokenem nie trzeba czekać na odświeżanie nicku i skina.
+  if (!accounts.active || !auth.hasFreshToken(accounts.active)) await profileRefresh;
   const before = accounts.active;
   if (!before) throw new Error(t('Najpierw zaloguj się kontem Microsoft.'));
   try {
@@ -256,7 +286,7 @@ async function changeGameDir(target, move) {
       const next = { ...settings, gameDir: target };
       await writeAtomic(files.settings, JSON.stringify(next, null, 2));
       settings = next;
-      useGameDir(target);
+      await useGameDir(target);
     };
     let last = 0;
     if (move) {
@@ -279,7 +309,7 @@ async function changeGameDir(target, move) {
 
 async function prepare(deep) {
   await assertGameDir();
-  const install = await game.installGame(settings.gameDir, { onProgress, deep });
+  const install = await game.installGame(settings.gameDir, { onProgress, deep, dirs, mcVersion: gameInstances.selected.version });
   await mods.ensureRequired(onProgress);
   return install;
 }
@@ -293,6 +323,7 @@ async function play() {
     const command = game.buildCommand(install, {
       account, memoryMb: settings.memoryMb, launcherVersion: app.getVersion(),
     });
+    const { version } = gameInstances.selected;
     setState({ phase: 'starting' });
     place = { kind: 'menu' };
     const tracker = createPlaceTracker({ onPlace: (next) => { place = next; showOnDiscord(); } });
@@ -306,6 +337,7 @@ async function play() {
         tracker.stop();
         setState({ phase: 'idle' });
         const failed = error || code !== 0 || !ready;
+        if (failed) game.forgetChecked(dirs, version).catch((e) => console.error('[sprawdzanie plików]', e));
         if (failed) send('crash', { message: error ? error.message : code === null ? t('Gra została przerwana.') : t('Kod wyjścia: {code}', { code }), log });
         window?.show();
       },
@@ -349,14 +381,14 @@ const asAdmin = (fn) => async (...args) => {
 };
 
 /** Wybrane zdjęcie jako JPG, zmniejszone, żeby szybko się wczytywało u graczy. */
-async function pickImage() {
+async function pickImage(maxWidth = 1280) {
   const picked = await dialog.showOpenDialog(window, {
     title: t('Wybierz zdjęcie'), properties: ['openFile'], filters: [{ name: t('Zdjęcia'), extensions: ['png', 'jpg', 'jpeg'] }],
   });
   if (picked.canceled || !picked.filePaths.length) return null;
   let image = nativeImage.createFromPath(picked.filePaths[0]);
   if (image.isEmpty()) throw new Error(t('Nie udało się otworzyć tego zdjęcia.'));
-  if (image.getSize().width > 1280) image = image.resize({ width: 1280, quality: 'best' });
+  if (image.getSize().width > maxWidth) image = image.resize({ width: maxWidth, quality: 'best' });
   return image.toJPEG(88);
 }
 
@@ -381,6 +413,71 @@ function knownInstance(dir) {
   return dir;
 }
 
+/** Wąskie ręce poznajemy po pustym miejscu obok ręki. Stare skiny 64x32 zawsze mają szerokie. */
+function isSlim(png) {
+  const image = nativeImage.createFromBuffer(png);
+  return image.getSize().height === 64 && image.toBitmap()[(20 * 64 + 54) * 4 + 3] === 0;
+}
+
+async function addSkinFile() {
+  const picked = await dialog.showOpenDialog(window, {
+    title: t('Wybierz skin'), properties: ['openFile'], filters: [{ name: t('Skiny'), extensions: ['png'] }],
+  });
+  if (!picked.canceled && picked.filePaths.length) await wardrobe.addFile(picked.filePaths[0]);
+  return wardrobe.list();
+}
+
+async function listSkins() {
+  // Skin z konta też trafia do szafy. Bez internetu widać tylko zapisane.
+  if (accounts.active) await wardrobe.keep(accounts.active).catch((e) => console.error('[szafa]', e));
+  return wardrobe.list();
+}
+
+async function wearSkin(id) {
+  await profileRefresh;
+  const account = await freshActive();
+  await wardrobe.keep(account);
+  await wardrobe.wear(id, async (png, slim) => {
+    const next = await auth.uploadSkin(account, png, slim).catch(async (e) => {
+      if (e.relogin && accounts.update(account, { ...account, expired: true })) await saveAccounts();
+      throw e;
+    });
+    if (accounts.update(account, next)) await saveAccounts();
+    return next.skin;
+  });
+  return wardrobe.list();
+}
+
+const backgroundUrl = async () => (settings.background === 'own' ? fsp.readFile(files.background).then(jpegUrl, () => null) : null);
+
+/** Własne tło kopiujemy, żeby zostało po przeniesieniu albo usunięciu oryginału. */
+async function pickBackground() {
+  const data = await pickImage(2560);
+  if (data) {
+    await writeAtomic(files.background, data);
+    settings.background = 'own';
+    await writeAtomic(files.settings, JSON.stringify(settings, null, 2));
+  }
+  return backgroundUrl();
+}
+
+/** Zmienia instancje i od razu przełącza na wybraną. */
+const changeInstances = (fn) => whenIdle(async (...args) => {
+  await assertGameDir();
+  await fn(...args);
+  useInstance();
+  showOnDiscord();
+  return gameInstances.toPublic();
+});
+
+async function removeInstance(id) {
+  // Kolejka modów, żeby nie zabrać folderu w połowie instalowania.
+  const own = managers.get(id);
+  const remove = () => gameInstances.remove(id, (dir) => shell.trashItem(dir));
+  await (own ? own.mods.locked(remove) : remove());
+  managers.delete(id);
+}
+
 async function addFiles(manager, { title, name, extension }) {
   const picked = await dialog.showOpenDialog(window, {
     title, properties: ['openFile', 'multiSelections'], filters: [{ name, extensions: [extension] }],
@@ -397,8 +494,8 @@ async function addFiles(manager, { title, name, extension }) {
 const FOLDERS = { game: () => dirs.instance, mods: () => dirs.mods, resourcepacks: () => resources.dir, logs: () => dirs.logs };
 
 const handlers = {
-  init: async () => ({
-    version: app.getVersion(), mcVersion: game.MC_VERSION, accounts: accounts.toPublic(), settings, state, update, maxMemory, pageSize: PAGE_SIZE, defaultGameDir: ROOT, discord: discord.enabled, platform: process.platform,
+  init: async () => (await loaded, {
+    version: app.getVersion(), versions: Object.keys(VERSIONS), instances: gameInstances.toPublic(), background: await backgroundUrl(), accounts: accounts.toPublic(), settings, state, update, maxMemory, pageSize: PAGE_SIZE, defaultGameDir: ROOT, discord: discord.enabled, platform: process.platform,
   }),
   login,
   logout: async (id) => {
@@ -406,6 +503,17 @@ const handlers = {
     await saveAccounts();
   },
   selectAccount,
+  skinsList: listSkins,
+  skinsAddFile: addSkinFile,
+  skinsAddPlayer: async (nick) => { await wardrobe.addPlayer(nick); return wardrobe.list(); },
+  skinsSlim: async (id, slim) => { await wardrobe.setSlim(String(id), slim); return wardrobe.list(); },
+  skinsRemove: async (id) => { await wardrobe.remove(String(id)); return wardrobe.list(); },
+  skinsWear: wearSkin,
+  pickBackground,
+  instancesCreate: changeInstances((input) => gameInstances.create(input || {})),
+  instancesSelect: changeInstances((id) => gameInstances.select(id)),
+  instancesRename: changeInstances((id, name) => gameInstances.rename(id, name)),
+  instancesRemove: changeInstances(removeInstance),
   play,
   repair,
   saveSettings: async (input) => {
@@ -426,7 +534,7 @@ const handlers = {
   checkDefaultGameDir: whenIdle(() => checkGameDir(ROOT)),
   changeGameDir,
   modsList: async () => { await assertGameDir(); return mods.list(); },
-  modsSearch: (query) => search(query || {}),
+  modsSearch: (query) => search(query || {}, mods.mcVersion),
   modsInstall: whenIdle((id) => mods.install(String(id))),
   modsUpdate: whenIdle(() => mods.updateAll()),
   modsToggle: whenIdle((file, enabled) => mods.setEnabled(String(file), Boolean(enabled))),
@@ -563,11 +671,14 @@ if (!app.requestSingleInstanceLock()) {
     Menu.setApplicationMenu(null);
     download.configure({ fetch: (url, options) => net.fetch(url, options), userAgent: `DayClient-Launcher/${app.getVersion()}` });
     session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
-    await loadState();
+    await loadSettings();
+    // Okno wczytuje się, gdy my czytamy konta i instancje.
     createWindow();
+    await loadState().finally(stateLoaded);
     showOnDiscord();
     queueProfileRefresh();
-    startUpdater();
+    // Wczytanie modułu aktualizacji na chwilę zatrzymuje launcher, więc czeka, aż okno będzie gotowe.
+    setTimeout(startUpdater, 2000);
   });
   app.on('window-all-closed', () => app.quit());
 }
